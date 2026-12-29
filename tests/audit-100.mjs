@@ -12,6 +12,7 @@ const wasm = read("src/wasm-engine.js");
 const ai = read("src/landmark-engine.js");
 const meta = read("src/metadata.js");
 const osint = read("src/osint-engine.js");
+const normalizer = read("src/image-normalizer.js");
 const landmarks = JSON.parse(read("data/landmarks.json"));
 const japanLand = JSON.parse(read("data/japan-land.json"));
 const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
@@ -36,7 +37,7 @@ const importantIds = [
   "fileInput","dropzone","photoPreview","previewWrap","clearPhoto",
   "analyzeButton","orbButton","loadDinoButton","compareButton",
   "analysisState","dimensionMetric","sizeMetric","edgeMetric","colorMetric",
-  "brightnessMetric","analysisResolution","opencvStatus","dinoStatus",
+  "brightnessMetric","analysisResolution","formatMetric","opencvStatus","dinoStatus",
   "metadataState","metadataRows","showExifGpsButton","gpsCoordinateText",
   "progressWrap","progressBar","progressText","progressBytes",
   "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
@@ -134,7 +135,12 @@ verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
 verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
+verify(existsSync(resolve(root, "src/image-normalizer.js")), "image normalization module exists");
+for (const token of ["identifyImageFile","detectSignature","normalizeImageFile","heic2any","UTIF","@jsquash/avif","MAX_FILE_BYTES","image/jpeg"]) {
+  verify(normalizer.includes(token), "image normalizer includes " + token);
+}
 verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
+verify(workflows.includes("node --check src/image-normalizer.js"), "CI validates image normalizer syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");
 verify(packageJson.scripts?.test?.includes("tests/unit.mjs"), "npm test runs unit tests");
