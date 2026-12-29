@@ -1,11 +1,15 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.7.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.7.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.7.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.7.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.8.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.8.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.8.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.8.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.8.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
   file: null,
+  imageFile: null,
+  imageInfo: null,
+  selectionToken: 0,
   previewUrl: null,
   analysis: null,
   metadata: null,
@@ -84,47 +88,98 @@ function resetMetadataPanel(message = "写真を選択して「画像をロー�
   $("gpsCoordinateText").textContent = "GPS座標は初期状態では非表示です。";
 }
 
-function handleFile(file) {
+async function handleFile(file) {
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp", "image/avif", "image/heic", "image/heif", "image/tiff", "image/x-tiff", "image/heic-sequence", "image/heif-sequence"].includes(file.type)) {
-    toast("JPEG・PNG・WebP・AVIF・HEIC・TIFF画像を選択してください。");
-    return;
-  }
+  const token = ++state.selectionToken;
   if (file.size > 30 * 1024 * 1024) {
     toast("安全のため、30 MB以下の画像を選択してください。");
+    fileInput.value = "";
     return;
   }
 
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
-  state.file = file;
+  state.file = file; // Keep the original file only for local EXIF/XMP/IPTC parsing.
+  state.imageFile = null; // Pixel analysis always uses the normalized JPEG Blob.
+  state.imageInfo = null;
+  state.previewUrl = null;
   state.analysis = null;
-  state.previewUrl = URL.createObjectURL(file);
-  $("photoPreview").src = state.previewUrl;
-  $("fileName").textContent = file.name;
-  $("fileMeta").textContent = formatBytes(file.size) + " · " + (file.type || "画像");
+  resetMetadataPanel();
+  resetSceneEvidence();
+  updateMap([]);
+  candidateResults.textContent = "画像形式を確認し、解析用JPEGに変換しています…";
+  candidateResults.className = "candidate-list empty-state";
+  $("photoPreview").removeAttribute("src");
+  $("fileName").textContent = file.name || "選択した画像";
+  $("fileMeta").textContent = "形式判定中 · JPEGへ標準化中…";
   $("previewWrap").classList.remove("hidden");
   $("dropzone").classList.add("hidden");
-  analyzeButton.disabled = false;
-  orbButton.disabled = false;
-  loadDinoButton.disabled = false;
-  compareButton.disabled = false;
-  $("analysisState").textContent = "未解析";
+  analyzeButton.disabled = true;
+  orbButton.disabled = true;
+  loadDinoButton.disabled = true;
+  compareButton.disabled = true;
+  $("analysisState").textContent = "変換中";
   setMetric("dimensionMetric", "—");
   setMetric("sizeMetric", (file.size / (1024 * 1024)).toFixed(2));
   setMetric("edgeMetric", "—");
   setMetric("colorMetric", "—");
   setMetric("brightnessMetric", "—");
   setMetric("analysisResolution", "—");
+  setMetric("formatMetric", "形式判定中…");
   setMetric("exifMetric", "未解析");
   setMetric("gpsMetric", "未解析");
+  setMetric("formatMetric", "—");
   setMetric("opencvStatus", "未読込");
-  resetMetadataPanel();
-  candidateResults.textContent = "「日本国内で位置を推定」を押すと、日本の陸地内だけをGeoCLIPで照合します。";
-  candidateResults.className = "candidate-list empty-state";
-  state.sceneEvidence = null;
-  resetSceneEvidence();
-  updateMap([]);
-  toast("写真を端末内に読み込みました。");
+  setProgress(4, "画像ファイルの内容・拡張子・MIMEタイプを照合しています…");
+
+  try {
+    const normalized = await normalizeImageFile(file, (message) => {
+      if (token !== state.selectionToken) return;
+      $("fileMeta").textContent = message;
+      setProgress(12, message);
+    });
+    if (token !== state.selectionToken) return;
+
+    state.imageFile = normalized.blob;
+    state.imageInfo = normalized;
+    state.previewUrl = URL.createObjectURL(normalized.blob);
+    $("photoPreview").src = state.previewUrl;
+    $("fileName").textContent = file.name || "選択した画像";
+    const sourceLabel = normalized.format.toUpperCase();
+    const mismatchLabel = normalized.mismatch ? " · 拡張子/MIMEと実データが不一致" : "";
+    $("fileMeta").textContent = formatBytes(file.size) + " · " + sourceLabel + " → JPEG"
+      + " · " + normalized.width + "×" + normalized.height + " px"
+      + " · " + normalized.method + mismatchLabel;
+    $("previewWrap").classList.remove("hidden");
+    $("dropzone").classList.add("hidden");
+
+    analyzeButton.disabled = false;
+    orbButton.disabled = false;
+    loadDinoButton.disabled = false;
+    compareButton.disabled = false;
+    $("analysisState").textContent = "変換完了・未解析";
+    setMetric("sizeMetric", (file.size / (1024 * 1024)).toFixed(2));
+    setMetric("formatMetric", sourceLabel + " → JPEG（" + normalized.method + "）"
+      + (normalized.mismatch ? " · 不一致検出" : ""));
+    candidateResults.textContent = "画像をJPEGへ標準化しました。「日本国内で位置を推定」から解析を開始できます。";
+    candidateResults.className = "candidate-list empty-state";
+    setProgress(100, "画像の読み込み・JPEG標準化が完了しました。",
+      sourceLabel + " → JPEG · " + normalized.width + "×" + normalized.height + " px · " + normalized.method);
+    toast(sourceLabel + "画像を解析用JPEGへ変換しました。");
+    window.setTimeout(clearProgress, 4500);
+  } catch (error) {
+    if (token !== state.selectionToken) return;
+    state.file = null;
+    state.imageFile = null;
+    state.imageInfo = null;
+    $("previewWrap").classList.add("hidden");
+    $("dropzone").classList.remove("hidden");
+    $("analysisState").textContent = "画像変換エラー";
+    setMetric("formatMetric", "変換失敗");
+    candidateResults.textContent = error.message || "画像形式の判定・変換に失敗しました。";
+    candidateResults.className = "candidate-list empty-state";
+    setProgress(0, "画像の読み込み・変換に失敗しました。", error.message || String(error));
+    toast(error.message || "画像を変換できませんでした。");
+  }
 }
 
 function renderMetadata(metadata) {
@@ -180,14 +235,14 @@ async function ensureMetadataParsed() {
 }
 
 async function runImageAnalysis() {
-  if (!state.file) return;
+  if (!state.file || !state.imageFile) return;
   setBusy(analyzeButton, true, "解析中…");
   $("analysisState").textContent = "解析中";
   $("metadataState").textContent = "画像とメタデータを端末内で解析しています…";
 
   try {
     const [imageResult, metadataResult] = await Promise.all([
-      analyzeImageFile(state.file).then((value) => ({ value })).catch((error) => ({ error })),
+      analyzeImageFile(state.imageFile).then((value) => ({ value })).catch((error) => ({ error })),
       parsePhotoMetadata(state.file).then((value) => ({ value })).catch((error) => ({ error }))
     ]);
 
@@ -226,12 +281,12 @@ async function runImageAnalysis() {
 }
 
 async function runOrb() {
-  if (!state.file) return;
+  if (!state.file || !state.imageFile) return;
   setBusy(orbButton, true, "OpenCV取得中…");
   setMetric("opencvStatus", "OpenCV / WASM取得中");
   setProgress(2, "OpenCV.jsのWASMエンジンを読み込んでいます…");
   try {
-    if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
+    if (!state.analysis) state.analysis = await analyzeImageFile(state.imageFile);
     const result = await runOrbDetection(state.analysis.canvas, (message) => {
       if (message.startsWith("OpenCV")) setProgress(8, message);
       else if (message.includes("初期化完了")) setProgress(55, message);
@@ -503,7 +558,7 @@ function focusCandidate(item) {
 }
 
 async function compareLandmarks() {
-  if (!state.file) return;
+  if (!state.file || !state.imageFile) return;
   setBusy(compareButton, true, "日本国内を解析中…");
   setBusy(loadDinoButton, true, "AI処理中…");
   candidateResults.textContent = "GeoCLIPで日本国内の陸地だけを対象に3段階で照合しています…";
@@ -512,7 +567,7 @@ async function compareLandmarks() {
   setProgress(2, "日本国内の位置推定を開始…");
 
   try {
-    if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
+    if (!state.analysis) state.analysis = await analyzeImageFile(state.imageFile);
     setProgress(5, "EXIF / XMP / IPTCメタデータを確認中…");
     await ensureMetadataParsed();
     const results = await locateImageJapan(state.analysis.canvas, state.landmarks, (info) => {
@@ -724,7 +779,10 @@ function escapeHtml(value) {
 
 function clearPhoto() {
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+  state.selectionToken++;
   state.file = null;
+  state.imageFile = null;
+  state.imageInfo = null;
   state.previewUrl = null;
   state.analysis = null;
   fileInput.value = "";
@@ -755,7 +813,7 @@ function clearPhoto() {
 }
 
 function bindEvents() {
-  fileInput.addEventListener("change", () => handleFile(fileInput.files?.[0]));
+  fileInput.addEventListener("change", () => { void handleFile(fileInput.files?.[0]); });
   $("clearPhoto").addEventListener("click", clearPhoto);
   $("showExifGpsButton").addEventListener("click", toggleExifGps);
   analyzeButton.addEventListener("click", runImageAnalysis);
@@ -772,7 +830,7 @@ function bindEvents() {
     event.preventDefault();
     dropzone.classList.remove("dragover");
   }));
-  dropzone.addEventListener("drop", (event) => handleFile(event.dataTransfer?.files?.[0]));
+  dropzone.addEventListener("drop", (event) => { void handleFile(event.dataTransfer?.files?.[0]); });
 }
 
 async function init() {
