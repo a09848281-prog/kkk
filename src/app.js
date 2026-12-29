@@ -1,6 +1,6 @@
 import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.6.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.6.0";
-import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";
+import { loadLandmarks, loadGeoClipModels, locateImageWorldwide, haversineDistanceKm } from "./landmark-engine.js?v=0.6.0";
 import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.6.0";
 
 const $ = (id) => document.getElementById(id);
@@ -162,6 +162,21 @@ function renderMetadata(metadata) {
     $("showExifGpsButton").disabled = true;
     $("showExifGpsButton").classList.add("hidden");
   }
+}
+
+async function ensureMetadataParsed() {
+  if (state.metadata || !state.file) return state.metadata;
+  try {
+    const metadata = await parsePhotoMetadata(state.file);
+    renderMetadata(metadata);
+    setMetric("exifMetric", metadata.exifPresent ? metadata.tagCount + " 項目" : "なし");
+    setMetric("gpsMetric", metadata.gpsPresent ? "あり（座標非表示）" : "なし");
+  } catch (error) {
+    renderMetadata({ parseError: error?.message || String(error) });
+    setMetric("exifMetric", "解析エラー");
+    setMetric("gpsMetric", "未確認");
+  }
+  return state.metadata;
 }
 
 async function runImageAnalysis() {
@@ -326,6 +341,11 @@ function renderSceneEvidence(evidence) {
     parts.push("OCR " + (text ? "完了" : "文字なし"));
     parts.push("Commons " + (evidence.commons?.length || 0) + "件");
     parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
+    if (evidence.exif?.gpsPresent) {
+      parts.unshift("EXIF GPSあり（AI第1候補との差 " + evidence.exif.nearestDistanceKm.toFixed(1) + " km、座標非表示）");
+    } else {
+      parts.unshift(state.metadata?.parseError ? "EXIF解析不可" : "EXIF GPS未検出");
+    }
     status.textContent = parts.join(" · ") + (evidence.warnings?.length ? " · 一部機能は利用不可" : " · 完了");
   }
 
@@ -493,6 +513,8 @@ async function compareLandmarks() {
 
   try {
     if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
+    setProgress(5, "EXIF / XMP / IPTCメタデータを確認中…");
+    await ensureMetadataParsed();
     const results = await locateImageWorldwide(state.analysis.canvas, state.landmarks, (info) => {
       if (info.status === "matching" && Number.isFinite(info.index)) {
         const percent = 12 + (info.index / Math.max(1, info.count)) * 70;
@@ -517,6 +539,19 @@ async function compareLandmarks() {
         setProgress(90, info.message);
       }
     });
+    if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
+      const nearestCandidate = results.reduce((best, item) => {
+        const distanceKm = haversineDistanceKm(
+          state.metadata.gps.latitude, state.metadata.gps.longitude, item.lat, item.lon
+        );
+        return !best || distanceKm < best.nearestDistanceKm
+          ? { candidateId: item.id, nearestDistanceKm: distanceKm }
+          : best;
+      }, null);
+      evidence.exif = { gpsPresent: true, ...nearestCandidate };
+    } else {
+      evidence.exif = { gpsPresent: false };
+    }
     state.sceneEvidence = evidence;
     renderSceneEvidence(evidence);
     const fusedResults = fuseLocationEvidence(results, evidence);
