@@ -84,7 +84,7 @@ function resetMetadataPanel(message = "写真を選択して「画像をロー�
 
 function handleFile(file) {
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp", "image/avif", "image/heic", "image/heif", "image/tiff", "image/x-tiff"].includes(file.type)) {
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif", "image/heic", "image/heif", "image/tiff", "image/x-tiff", "image/heic-sequence", "image/heif-sequence"].includes(file.type)) {
     toast("JPEG・PNG・WebP・AVIF・HEIC・TIFF画像を選択してください。");
     return;
   }
