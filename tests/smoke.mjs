@@ -23,7 +23,7 @@ for (const item of landmarks) {
 }
 
 assert.match(ai, /device:\s*"wasm"/);
-assert.match(ai, /dtype:\s*"q8"/);
+assert.match(ai, /for \(const dtype of \["q8", "q4"\]\)/);
 assert.match(wasm, /ORB_create/);
 assert.match(wasm, /onRuntimeInitialized/);
 assert.match(wasm, /BRIEF_PATTERN/);
