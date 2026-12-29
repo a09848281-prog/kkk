@@ -25,7 +25,9 @@ for (const item of landmarks) {
 assert.match(ai, /device:\s*"wasm"/);
 assert.match(ai, /dtype:\s*"q8"/);
 assert.match(wasm, /ORB_create/);
-assert.match(wasm, /loadOpenCvFromSource/);
+assert.match(wasm, /onRuntimeInitialized/);
+assert.match(wasm, /BRIEF_PATTERN/);
+assert.match(wasm, /loadOpenCvModuleSource/);
 assert.match(wasm, /@techstark\/opencv-js/);
 assert.match(metadata, /exifr\.gps/);
 assert.match(metadata, /full\.esm\.mjs/);
