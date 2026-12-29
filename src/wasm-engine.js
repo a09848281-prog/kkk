@@ -292,8 +292,8 @@ function makeFastBriefFallback(canvas, maxPoints = 800) {
     };
   }
 
-  const ring = [[0,-3],[1,-3],[2,-2],[3,-1],[3,0],[3,1],[2,2],[1,3],
-    [0,3],[-1,3],[-2,2],[-3,1],[-3,0],[-3,-1],[-2,-2],[-1,-3]];
+  const ringX = new Int8Array([0,1,2,3,3,3,2,1,0,-1,-2,-3,-3,-3,-2,-1]);
+  const ringY = new Int8Array([-3,-3,-2,-1,0,1,2,3,3,3,2,1,0,-1,-2,-3]);
   const candidates = [];
   const threshold = 22;
   const rowStride = width;
@@ -303,38 +303,30 @@ function makeFastBriefFallback(canvas, maxPoints = 800) {
     const row = y * rowStride;
     for (let x = 8; x < width - 8; x += 1) {
       const center = gray[row + x];
-      let arcBright = 0, arcDark = 0, bestBright = 0, bestDark = 0;
-      let scoreBright = 0, scoreDark = 0, bestScoreBright = 0, bestScoreDark = 0;
+      let arcBright = 0, arcDark = 0;
+      let bestScore = 0;
+      let cornerFound = false;
       for (let i = 0; i < 24; i++) {
-        const [dx, dy] = ring[i & 15];
-        const delta = gray[(y + dy) * rowStride + x + dx] - center;
+        const ringIndex = i & 15;
+        const delta = gray[(y + ringY[ringIndex]) * rowStride + x + ringX[ringIndex]] - center;
 
         if (delta > threshold) {
           arcBright++;
-          scoreBright += delta;
-          if (arcBright > bestBright) { bestBright = arcBright; bestScoreBright = scoreBright; }
+          if (arcBright >= 9) { bestScore = Math.max(bestScore, delta); cornerFound = true; }
         } else {
           arcBright = 0;
-          scoreBright = 0;
         }
 
         if (delta < -threshold) {
           arcDark++;
-          scoreDark -= delta;
-          if (arcDark > bestDark) { bestDark = arcDark; bestScoreDark = scoreDark; }
+          if (arcDark >= 9) { bestScore = Math.max(bestScore, -delta); cornerFound = true; }
         } else {
           arcDark = 0;
-          scoreDark = 0;
         }
-        if (bestBright >= 9 && bestDark >= 9) break;
+        if (cornerFound) break;
       }
 
-      if (bestBright >= 9 || bestDark >= 9) {
-        candidates.push({
-          x, y,
-          score: Math.max(bestBright >= 9 ? bestScoreBright : 0, bestDark >= 9 ? bestScoreDark : 0)
-        });
-      }
+      if (cornerFound) candidates.push({ x, y, score: bestScore });
     }
   }
 
