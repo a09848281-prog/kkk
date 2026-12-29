@@ -72,7 +72,7 @@ function formatValue(value, label) {
 function isValidCoordinate(latitude, longitude) {
   return Number.isFinite(latitude) && Number.isFinite(longitude)
     && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
-    && (latitude !== 0 || longitude !== 0);
+;
 }
 
 export async function parsePhotoMetadata(file) {
