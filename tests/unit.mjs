@@ -9,6 +9,11 @@ import {
   extractImageVector,
   haversineDistanceKm
 } from "../src/landmark-engine.js";
+import {
+  extractOcrSearchPhrases,
+  matchBinaryDescriptors,
+  summarizeOsmFeatures
+} from "../src/osint-engine.js";
 
 const unitChecks = [];
 function check(name, fn) {
@@ -29,6 +34,31 @@ async function checkAsync(name, fn) {
     throw error;
   }
 }
+
+check("OCR text is converted to safe short search phrases", () => {
+  const phrases = extractOcrSearchPhrases("京都駅\nKYOTO STATION\nTEL 09012345678");
+  assert.ok(phrases.includes("京都駅"));
+  assert.ok(phrases.includes("KYOTO"));
+  assert.ok(!phrases.includes("09012345678"));
+});
+check("FAST-BRIEF descriptor matcher recognizes identical binary features", () => {
+  const descriptors = new Uint8Array(64);
+  descriptors.fill(255, 32, 64);
+  const data = { descriptors, descriptorRows: 2, descriptorColumns: 32 };
+  const score = matchBinaryDescriptors(data, data);
+  assert.equal(score.matches, 2);
+  assert.equal(score.similarity, 100);
+});
+check("OSM feature summary counts buildings and matches OCR names", () => {
+  const summary = summarizeOsmFeatures([
+    { type: "node", id: 1, lat: 35, lon: 135, tags: { name: "京都駅", highway: "bus_stop" } },
+    { type: "way", id: 2, center: { lat: 35.001, lon: 135.001 }, tags: { building: "yes" } }
+  ], { lat: 35, lon: 135 }, "京都駅");
+  assert.equal(summary.roads, 1);
+  assert.equal(summary.buildings, 1);
+  assert.equal(summary.textMatches.length, 1);
+  assert.equal(summary.textMatches[0].name, "京都駅");
+});
 
 check("Haversine distance gives zero for identical coordinates", () => {
   assert.equal(haversineDistanceKm(35.0, 139.0, 35.0, 139.0), 0);
