@@ -84,8 +84,8 @@ function resetMetadataPanel(message = "写真を選択して「画像をロー�
 
 function handleFile(file) {
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)) {
-    toast("JPEG・PNG・WebP・AVIF画像を選択してください。");
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif", "image/heic", "image/heif", "image/tiff", "image/x-tiff"].includes(file.type)) {
+    toast("JPEG・PNG・WebP・AVIF・HEIC・TIFF画像を選択してください。");
     return;
   }
   if (file.size > 30 * 1024 * 1024) {
@@ -167,25 +167,36 @@ async function runImageAnalysis() {
   $("metadataState").textContent = "画像とメタデータを端末内で解析しています…";
 
   try {
-    const imagePromise = analyzeImageFile(state.file);
-    const metadataPromise = parsePhotoMetadata(state.file).catch((error) => ({
-      parseError: error.message || "メタデータ解析に失敗しました。"
-    }));
-    const [analysis, metadata] = await Promise.all([imagePromise, metadataPromise]);
-    state.analysis = analysis;
-    const a = state.analysis;
+    const [imageResult, metadataResult] = await Promise.all([
+      analyzeImageFile(state.file).then((value) => ({ value })).catch((error) => ({ error })),
+      parsePhotoMetadata(state.file).then((value) => ({ value })).catch((error) => ({ error }))
+    ]);
 
-    setMetric("dimensionMetric", a.width + " × " + a.height);
-    setMetric("sizeMetric", (state.file.size / (1024 * 1024)).toFixed(2));
-    setMetric("edgeMetric", a.edgeDensity.toFixed(1));
-    setMetric("colorMetric", a.colorDiversity.toFixed(1));
-    setMetric("brightnessMetric", a.brightness.toFixed(1) + " / 100");
-    setMetric("analysisResolution", a.analysisWidth + " × " + a.analysisHeight + " px");
+    const metadata = metadataResult.value || {
+      parseError: metadataResult.error?.message || "メタデータ解析に失敗しました。"
+    };
+    renderMetadata(metadata);
     setMetric("exifMetric", metadata.parseError ? "解析エラー" : metadata.exifPresent ? metadata.tagCount + " 項目" : "なし");
     setMetric("gpsMetric", metadata.gpsPresent ? "あり（座標非表示）" : "なし");
-    renderMetadata(metadata);
-    $("analysisState").textContent = "完了";
-    toast("画像とメタデータのローカル解析が完了しました。");
+
+    if (imageResult.value) {
+      state.analysis = imageResult.value;
+      const a = state.analysis;
+      setMetric("dimensionMetric", a.width + " × " + a.height);
+      setMetric("sizeMetric", (state.file.size / (1024 * 1024)).toFixed(2));
+      setMetric("edgeMetric", a.edgeDensity.toFixed(1));
+      setMetric("colorMetric", a.colorDiversity.toFixed(1));
+      setMetric("brightnessMetric", a.brightness.toFixed(1) + " / 100");
+      setMetric("analysisResolution", a.analysisWidth + " × " + a.analysisHeight + " px");
+    } else {
+      setMetric("dimensionMetric", "ブラウザ非対応");
+      setMetric("sizeMetric", (state.file.size / (1024 * 1024)).toFixed(2));
+      $("metadataState").textContent += " 画像プレビュー/Canvas解析はこのブラウザで未対応ですが、読み取れたメタデータは表示しています。";
+    }
+
+    $("analysisState").textContent = imageResult.value ? "完了" : "メタデータのみ";
+    if (imageResult.value) toast("画像とメタデータのローカル解析が完了しました。");
+    else toast("メタデータ解析は完了しました。画像の画素解析はこの形式に未対応です。");
   } catch (error) {
     $("analysisState").textContent = "エラー";
     $("metadataState").textContent = "解析エラー: " + (error.message || "不明なエラー");
