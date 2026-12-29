@@ -13,6 +13,7 @@ const ai = read("src/landmark-engine.js");
 const meta = read("src/metadata.js");
 const landmarks = JSON.parse(read("data/landmarks.json"));
 const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
+const packageJson = JSON.parse(read("package.json"));
 let checks = 0;
 
 function verify(condition, message) {
@@ -110,8 +111,9 @@ verify(!/navigator\.gpu|requestAdapter\s*\(/i.test(app + wasm + ai), "WebGPU is 
 verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");
-verify(workflows.includes("tests/unit.mjs"), "CI runs unit tests");
-verify(workflows.includes("tests/audit-100.mjs"), "CI runs 100-point audit");
+verify(packageJson.scripts?.test?.includes("tests/unit.mjs"), "npm test runs unit tests");
+verify(packageJson.scripts?.test?.includes("tests/audit-100.mjs"), "npm test runs 100-point audit");
+verify(workflows.includes("npm test"), "CI invokes the project test script");
 verify(existsSync(resolve(root, "assets/favicon.svg")), "favicon exists");
 verify(existsSync(resolve(root, ".nojekyll")), "GitHub Pages nojekyll marker exists");
 verify(existsSync(resolve(root, "tests/smoke.mjs")), "smoke test exists");
