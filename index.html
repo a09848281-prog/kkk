@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.9.0">
+  <link rel="stylesheet" href="./styles.css?v=0.10.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.9.0"></script>
+  <script type="module" src="./src/app.js?v=0.10.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.9.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.10.0</span></div>
   </header>
 
   <main class="layout">
@@ -107,7 +107,7 @@
       </div>
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
-      <p class="disclaimer">GeoCLIPの順位は日本国内の陸地のGPSギャラリーに対する候補順位です。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
+      <p class="disclaimer">GeoCLIPの順位は日本国内の陸地のGPSギャラリーに対する候補順位です。画像の情報量が不足している場合は、無理に位置候補を出さずに保留します。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
     </section>
 
     <section class="panel scene-evidence-panel" id="sceneEvidencePanel">
@@ -115,7 +115,7 @@
         <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
         <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
       </div>
-      <p class="evidence-intro">日本国内のAI候補に対して日本語・英語OCR、Wikimedia Commonsの公開画像、KartaViewの道路レベル画像、OpenStreetMapの道路・建物・水辺・地形を並行して追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
+      <p class="evidence-intro">日本国内のAI候補に対してOCRは画像の輪郭を事前検査し、信頼度65/100未満の文字を検索に使いません。Wikimedia Commons、KartaView道路画像（ORB相互一致＋GeoCLIP画像埋め込み）、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
       <div class="evidence-grid">
         <article class="evidence-box">
           <b>① OCRで読み取った文字</b>
@@ -144,7 +144,7 @@
       </div>
       <div id="map" role="application" aria-label="GeoCLIPが推定した日本国内GPS候補地図"></div>
       <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP GEOCLIP PREDICTION</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
-      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図ピンはGeoCLIPが選んだGPS候補座標です。実際の撮影座標と一致する保証はありません。</span></div>
+      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図右上のレイヤー切替で国土地理院の航空写真も表示できます。地図・航空写真は候補の手動確認用で、実際の撮影地点を保証するものではありません。</span></div>
       <p class="microcopy">マーカーはGeoCLIPのGPS座標モデルが算出した上位候補です。GPSメタデータがない場合は推定として扱ってください。</p>
     </section>
 
