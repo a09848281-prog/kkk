@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=0.2.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js"></script>
+  <script type="module" src="./src/app.js?v=0.2.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.1.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.2.0</span></div>
   </header>
 
   <main class="layout">
@@ -65,10 +65,22 @@
           <article class="metric"><small>色の多様性</small><strong id="colorMetric">—</strong><span>/ 100</span></article>
         </div>
         <div class="detail-box">
-          <div class="detail-title">ローカルメタデータ</div>
+          <div class="detail-title">ローカル画像解析</div>
           <div class="detail-line"><span>EXIF情報</span><b id="exifMetric">未確認</b></div>
           <div class="detail-line"><span>GPSタグ</span><b id="gpsMetric">未確認</b></div>
+          <div class="detail-line"><span>解析解像度</span><b id="analysisResolution">—</b></div>
+          <div class="detail-line"><span>平均輝度</span><b id="brightnessMetric">—</b></div>
           <div class="detail-line"><span>処理方式</span><b>Canvas / JavaScript</b></div>
+        </div>
+        <div class="detail-box metadata-box">
+          <div class="detail-title">写真の詳細情報（EXIF / XMP / IPTC）</div>
+          <div class="metadata-state" id="metadataState">写真を選択して「画像をローカル解析」を押してください。</div>
+          <div class="metadata-grid" id="metadataRows"></div>
+          <div class="gps-actions">
+            <button class="button secondary" id="showExifGpsButton" type="button" disabled>EXIF GPSを地図に表示</button>
+            <span id="gpsCoordinateText">GPS座標は初期状態では非表示です。</span>
+          </div>
+          <p class="privacy-small">GPS座標はこの端末内で解析し、あなたが表示操作をしたときだけ画面と地図に表示します。写真ファイルは送信しません。</p>
         </div>
         <div class="detail-box">
           <div class="detail-title">WASMエンジン</div>
@@ -86,13 +98,13 @@
       </div>
       <div class="ai-description">
         <div><b>DINOv2-small 画像特徴抽出</b><p>画像を特徴ベクトルに変換し、公開ランドマークの参照画像と比較します。位置座標を直接予測するモデルではありません。</p></div>
-        <div class="model-size"><strong>約220 MB</strong><small>初回モデル取得の目安</small></div>
+        <div class="model-size"><strong>約221 MB</strong><small>モデルリポジトリ全体の目安</small></div>
       </div>
       <div class="button-row">
         <button class="button secondary" id="loadDinoButton" type="button" disabled>WASM AIモデルを読み込む</button>
         <button class="button primary" id="compareButton" type="button" disabled>公開ランドマークと比較</button>
       </div>
-      <div class="progress-wrap hidden" id="progressWrap"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small></div>
+      <div class="progress-wrap hidden" id="progressWrap"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択して解析すると、比較を開始できます。</div>
       <p class="disclaimer">類似度は参照画像との見た目の近さであり、撮影地点である確率・GPS精度ではありません。登録済みの公開ランドマークだけを比較します。</p>
     </section>
