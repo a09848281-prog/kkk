@@ -282,6 +282,125 @@ async function loadCoordinateGallery() {
   return galleryPromise;
 }
 
+let japanLandPromise;
+const JAPAN_BOUNDS = Object.freeze({
+  minLatitude: 20.0,
+  maxLatitude: 45.8,
+  minLongitude: 122.0,
+  maxLongitude: 154.5
+});
+
+export function isJapanCoordinate(latitude, longitude) {
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= JAPAN_BOUNDS.minLatitude && latitude <= JAPAN_BOUNDS.maxLatitude
+    && longitude >= JAPAN_BOUNDS.minLongitude && longitude <= JAPAN_BOUNDS.maxLongitude;
+}
+
+function ringBounds(ring) {
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const point of ring || []) {
+    const lon = Number(point?.[0]), lat = Number(point?.[1]);
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
+    minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+  }
+  return { minLon, maxLon, minLat, maxLat };
+}
+
+function pointInRing(longitude, latitude, ring) {
+  let inside = false;
+  if (!Array.isArray(ring) || ring.length < 4) return false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = Number(ring[i][0]), yi = Number(ring[i][1]);
+    const xj = Number(ring[j][0]), yj = Number(ring[j][1]);
+    if (![xi, yi, xj, yj].every(Number.isFinite)) continue;
+    const crosses = ((yi > latitude) !== (yj > latitude))
+      && (longitude < (xj - xi) * (latitude - yi) / ((yj - yi) || Number.EPSILON) + xi);
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+export function isJapanLandCoordinate(latitude, longitude, polygons) {
+  if (!isJapanCoordinate(latitude, longitude) || !Array.isArray(polygons)) return false;
+  for (const polygon of polygons) {
+    const bounds = polygon.bounds;
+    if (!bounds || longitude < bounds.minLon || longitude > bounds.maxLon
+      || latitude < bounds.minLat || latitude > bounds.maxLat) continue;
+    const rings = polygon.rings || [];
+    if (!rings.length || !pointInRing(longitude, latitude, rings[0])) continue;
+    let inHole = false;
+    for (let ringIndex = 1; ringIndex < rings.length; ringIndex++) {
+      if (pointInRing(longitude, latitude, rings[ringIndex])) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return true;
+  }
+  return false;
+}
+
+async function loadJapanLandGeometry() {
+  if (japanLandPromise) return japanLandPromise;
+  japanLandPromise = (async () => {
+    const url = new URL("../data/japan-land.json?v=0.7.0", import.meta.url);
+    const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
+      "日本の陸地境界データ取得が45秒でタイムアウトしました。");
+    if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
+    const data = await response.json();
+    if (data?.type !== "FeatureCollection" || !Array.isArray(data.features) || data.features.length < 40) {
+      throw new Error("日本の陸地境界データの形式が正しくありません。");
+    }
+    const polygons = [];
+    for (const feature of data.features) {
+      const geometry = feature?.geometry;
+      if (!geometry) continue;
+      const parts = geometry.type === "Polygon" ? [geometry.coordinates]
+        : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+      for (const rings of parts) {
+        if (!Array.isArray(rings) || !rings.length) continue;
+        const bounds = ringBounds(rings[0]);
+        if (!Number.isFinite(bounds.minLon)) continue;
+        polygons.push({ rings, bounds });
+      }
+    }
+    if (!polygons.length) throw new Error("日本の陸地ポリゴンが空です。");
+    return polygons;
+  })().catch((error) => {
+    japanLandPromise = null;
+    throw error;
+  });
+  return japanLandPromise;
+}
+
+export function createJapanRefinementGrid(seeds, polygons, options = {}) {
+  const radiusKm = Number.isFinite(options.radiusKm) ? options.radiusKm : 4.5;
+  const stepKm = Number.isFinite(options.stepKm) ? options.stepKm : 1.5;
+  const decimals = Number.isInteger(options.decimals) ? Math.max(3, Math.min(7, options.decimals)) : 5;
+  if (radiusKm <= 0 || stepKm <= 0) throw new RangeError("日本国内の再探索半径と間隔は正の数にしてください。");
+  const result = new Map();
+  for (const seed of (seeds || [])) {
+    if (!isJapanLandCoordinate(seed.lat, seed.lon, polygons)) continue;
+    const latSteps = Math.ceil(radiusKm / stepKm);
+    for (let y = -latSteps; y <= latSteps; y++) {
+      const northKm = y * stepKm;
+      const latitude = seed.lat + northKm / 111.32;
+      const cosLatitude = Math.max(0.25, Math.cos(latitude * Math.PI / 180));
+      for (let x = -latSteps; x <= latSteps; x++) {
+        const eastKm = x * stepKm;
+        const longitude = seed.lon + eastKm / (111.32 * cosLatitude);
+        if (!isJapanLandCoordinate(latitude, longitude, polygons)) continue;
+        const lat = Number(latitude.toFixed(decimals));
+        const lon = Number(longitude.toFixed(decimals));
+        const key = lat.toFixed(decimals) + "," + lon.toFixed(decimals);
+        if (!result.has(key)) result.set(key, { lat, lon, stage: options.stage || "refine" });
+      }
+    }
+  }
+  return [...result.values()];
+}
+
 function createMultiCropCanvases(source, enabled = true) {
   if (!enabled || !source || typeof source.getContext !== "function") return [source];
   const width = source.width, height = source.height;
@@ -434,44 +553,28 @@ function topIndices(scores, count) {
   return indices.slice(0, count);
 }
 
-export async function locateImageWorldwide(imageInput, landmarks = [], onProgress = () => {}, options = {}) {
-  const isCanvas = imageInput && typeof imageInput.getContext === "function";
-  const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
-  if (!isCanvas && !isBlob) throw new TypeError("位置推定する写真のCanvasまたはBlobを指定してください。");
-  const models = await loadGeoClipModels(onProgress);
-  progress(onProgress, "analysis", "GeoCLIPで複数領域の画像特徴を計算中…");
-  const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
-
-  progress(onProgress, "gallery", "世界のGPS候補ギャラリー（100,000地点）を取得中…");
-  const allCoordinates = await loadCoordinateGallery();
-  const maxGalleryEntries = Number.isInteger(options.maxGalleryEntries)
-    ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
-    : allCoordinates.length;
-  const coordinates = allCoordinates.slice(0, maxGalleryEntries);
-  const scores = new Float64Array(coordinates.length);
-  const temperature = LOGIT_SCALE;
-
+async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan) {
+  const ranked = [];
+  if (!coordinates.length) return ranked;
   for (let start = 0; start < coordinates.length; start += BATCH_SIZE) {
     const chunk = coordinates.slice(start, Math.min(start + BATCH_SIZE, coordinates.length));
     const flat = new Float32Array(chunk.length * 2);
     for (let i = 0; i < chunk.length; i++) {
-      flat[i * 2] = chunk[i][0];
-      flat[i * 2 + 1] = chunk[i][1];
+      flat[i * 2] = chunk[i].lat;
+      flat[i * 2 + 1] = chunk[i].lon;
     }
-
     const tensor = new models.Tensor("float32", flat, [chunk.length, 2]);
     let output;
     try {
       output = await withTimeout(models.locationModel({ location: tensor }), 120000,
-        "GeoCLIP GPS候補の計算が120秒でタイムアウトしました。");
+        "GeoCLIPの日本国内候補計算が120秒でタイムアウトしました。");
     } catch (error) {
-      throw new Error("GeoCLIPの座標モデル推論に失敗しました（" + start + " / " + coordinates.length + "）: "
-        + (error?.message || String(error)));
+      throw new Error("GeoCLIP座標モデルの" + phase + "に失敗しました（"
+        + start + " / " + coordinates.length + "）: " + (error?.message || String(error)));
     }
-
     const rows = normalizedRows(output?.location_embeds, chunk.length);
     if (rows.columns !== imageVector.length) {
-      throw new Error("GeoCLIPの画像埋め込みとGPS埋め込みの次元が一致しません: image="
+      throw new Error("GeoCLIP画像・座標特徴の次元が一致しません: image="
         + imageVector.length + ", location=" + rows.columns);
     }
     for (let i = 0; i < chunk.length; i++) {
@@ -484,60 +587,164 @@ export async function locateImageWorldwide(imageInput, landmarks = [], onProgres
         normSquared += value * value;
       }
       if (normSquared < 1e-12) throw new Error("GeoCLIP座標埋め込みがゼロです。");
-      scores[start + i] = (dot / Math.sqrt(normSquared)) * temperature;
+      ranked.push({
+        lat: chunk[i].lat,
+        lon: chunk[i].lon,
+        stage: chunk[i].stage || phase,
+        score: (dot / Math.sqrt(normSquared)) * LOGIT_SCALE
+      });
     }
-
     const completed = Math.min(start + chunk.length, coordinates.length);
-    const percent = completed / coordinates.length * 100;
+    const percent = progressStart + completed / coordinates.length * progressSpan;
     progress(onProgress, "matching",
-      "GeoCLIPが世界のGPS座標を照合中… " + completed.toLocaleString() + " / " + coordinates.length.toLocaleString(),
-      { index: completed, count: coordinates.length, progress: percent });
+      phase + " · 日本国内 " + completed.toLocaleString() + " / " + coordinates.length.toLocaleString(),
+      { index: completed, count: coordinates.length, progress: percent, phase });
     await delay(0);
   }
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked;
+}
 
-  let maxScore = -Infinity;
-  for (const value of scores) maxScore = Math.max(maxScore, value);
-  let sumExp = 0;
-  const expScores = new Float64Array(scores.length);
-  for (let i = 0; i < scores.length; i++) {
-    const value = Math.exp(scores[i] - maxScore);
-    expScores[i] = value;
-    sumExp += value;
+function selectSpatiallyDistinct(ranked, limit, minDistanceKm) {
+  const selected = [];
+  for (const item of ranked) {
+    if (selected.every((other) => haversineKm(item.lat, item.lon, other.lat, other.lon) >= minDistanceKm)) {
+      selected.push(item);
+      if (selected.length >= limit) break;
+    }
   }
-  if (!Number.isFinite(sumExp) || sumExp <= 0) throw new Error("GeoCLIPスコアの正規化に失敗しました。");
+  return selected;
+}
 
+function mergeRankedCoordinates(...groups) {
+  const bestByCoordinate = new Map();
+  for (const group of groups) {
+    for (const item of group) {
+      const key = item.lat.toFixed(5) + "," + item.lon.toFixed(5);
+      const current = bestByCoordinate.get(key);
+      if (!current || item.score > current.score) bestByCoordinate.set(key, item);
+    }
+  }
+  return [...bestByCoordinate.values()].sort((a, b) => b.score - a.score);
+}
+
+export async function locateImageJapan(imageInput, landmarks = [], onProgress = () => {}, options = {}) {
+  const isCanvas = imageInput && typeof imageInput.getContext === "function";
+  const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
+  if (!isCanvas && !isBlob) throw new TypeError("位置推定する写真のCanvasまたはBlobを指定してください。");
+
+  const models = await loadGeoClipModels(onProgress);
+  progress(onProgress, "analysis", "画像を画素データから直接読み取り、GeoCLIP特徴を抽出中…");
+  const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
+
+  progress(onProgress, "gallery", "日本の都道府県陸地境界と国内GPS候補を読み込んでいます…");
+  const [allCoordinates, landPolygons] = await Promise.all([
+    loadCoordinateGallery(),
+    loadJapanLandGeometry()
+  ]);
+  const limit = Number.isInteger(options.maxGalleryEntries)
+    ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
+    : allCoordinates.length;
+  const japanCoordinates = allCoordinates.slice(0, limit)
+    .filter(([lat, lon]) => isJapanLandCoordinate(lat, lon, landPolygons))
+    .map(([lat, lon]) => ({ lat, lon, stage: "全国粗探索" }));
+
+  if (japanCoordinates.length < 8) {
+    throw new Error("GeoCLIP GPSギャラリー内の日本国内候補が少なすぎます（"
+      + japanCoordinates.length + "地点）。日本の陸地データとGPSギャラリーを取得できたか確認してください。");
+  }
+
+  const coarseCount = japanCoordinates.length;
+  progress(onProgress, "coarse", "日本国内だけを粗探索中… " + coarseCount.toLocaleString() + "地点");
+  const coarse = await scoreCoordinates(
+    models, imageVector, japanCoordinates, onProgress,
+    "全国粗探索", 8, 48
+  );
+  const coarseSeeds = selectSpatiallyDistinct(coarse, 20, 8);
+  const midGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
+    radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
+  });
+  if (!midGrid.length) throw new Error("日本国内の地域再探索地点を作成できませんでした。");
+  progress(onProgress, "refine", "上位地域の周辺を約1.5 km間隔で再探索中… "
+    + midGrid.length.toLocaleString() + "地点");
+  const mid = await scoreCoordinates(
+    models, imageVector, midGrid, onProgress,
+    "地域再探索", 56, 24
+  );
+
+  let fineSeeds = selectSpatiallyDistinct(mid, 10, 1.5);
+  if (fineSeeds.length < 4) fineSeeds = selectSpatiallyDistinct(mid, 10, 0.5);
+  const fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
+    radiusKm: 1.2, stepKm: 0.4, decimals: 5, stage: "詳細再探索"
+  });
+  if (!fineGrid.length) throw new Error("日本国内の詳細再探索地点を作成できませんでした。");
+  progress(onProgress, "fine", "最上位地域を約400 m間隔で詳細再探索中… "
+    + fineGrid.length.toLocaleString() + "地点");
+  const fine = await scoreCoordinates(
+    models, imageVector, fineGrid, onProgress,
+    "詳細再探索", 82, 18
+  );
+
+  const combined = mergeRankedCoordinates(coarse, mid, fine);
   const topK = Math.max(1, Math.min(20, Number(options.topK) || 10));
-  const indices = topIndices(scores, topK);
-  const results = indices.map((coordinateIndex, rankIndex) => {
-    const [lat, lon] = coordinates[coordinateIndex];
-    const nearest = nearestLandmark(lat, lon, landmarks);
-    const probability = expScores[coordinateIndex] / sumExp;
-    const distanceLabel = nearest
-      ? " · 最寄り名所: " + nearest.name + "（約" + nearest.distanceKm.toFixed(1) + " km）"
-      : "";
+  let selected = selectSpatiallyDistinct(combined, topK, 0.8);
+  if (selected.length < topK) {
+    const used = new Set(selected.map((item) => item.lat.toFixed(5) + "," + item.lon.toFixed(5)));
+    for (const item of combined) {
+      const key = item.lat.toFixed(5) + "," + item.lon.toFixed(5);
+      if (used.has(key)) continue;
+      if (selected.every((other) => haversineKm(item.lat, item.lon, other.lat, other.lon) >= 0.25)) {
+        selected.push(item);
+        used.add(key);
+      }
+      if (selected.length >= topK) break;
+    }
+  }
+
+  const japanLandmarks = (landmarks || []).filter((item) =>
+    isJapanCoordinate(item.lat, item.lon));
+  const results = selected.map((candidate, index) => {
+    const nearest = nearestLandmark(candidate.lat, candidate.lon, japanLandmarks);
+    const nearestDistance = nearest?.distanceKm ?? Infinity;
+    const name = nearest && nearestDistance <= 25
+      ? nearest.name + "周辺"
+      : "日本国内候補 #" + (index + 1);
+    const stageLabel = candidate.stage === "詳細再探索" ? "詳細再探索"
+      : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
     return {
-      id: "geo-" + coordinateIndex,
-      name: nearest && nearest.distanceKm <= 25 ? nearest.name + "周辺" : "座標候補 #" + (rankIndex + 1),
-      region: "GeoCLIP GPSギャラリーの推定座標" + distanceLabel,
-      lat,
-      lon,
+      id: "japan-" + index + "-" + candidate.lat.toFixed(5) + "-" + candidate.lon.toFixed(5),
+      name,
+      region: "日本国内 · " + stageLabel
+        + (nearest && nearestDistance <= 25 ? " · 最寄り名所 約" + nearestDistance.toFixed(1) + " km" : ""),
+      lat: candidate.lat,
+      lon: candidate.lon,
       geoCandidate: true,
-      geoRank: rankIndex + 1,
-      probability,
-      similarity: Number((probability * 100).toFixed(4)),
+      geoRank: index + 1,
+      probability: null,
+      similarity: null,
+      rankingScore: Number(candidate.score.toFixed(6)),
+      scoreMeaning: "日本国内候補間のGeoCLIP照合スコア（確率ではありません）",
+      searchStage: stageLabel,
       imageUrl: "",
-      imageTitle: "GeoCLIP · 最大5クロップ · 100,000地点",
-      rankingScore: Number(scores[coordinateIndex].toFixed(6)),
-      scoreMeaning: "GeoCLIP照合スコア（確率ではありません）"
+      imageTitle: "GeoCLIP Japan · coarse-to-fine"
     };
   });
 
-  progress(onProgress, "ready", "GeoCLIPの世界規模位置推定が完了しました。");
+  progress(onProgress, "ready", "日本国内の三段階位置推定が完了しました。", {
+    japanGalleryCandidates: coarseCount,
+    refinedCandidates: midGrid.length + fineGrid.length,
+    topCandidateCount: results.length
+  });
   return results;
 }
 
+// Kept for compatibility with prior callers. The active UI uses Japan-only search.
+export async function locateImageWorldwide(imageInput, landmarks = [], onProgress = () => {}, options = {}) {
+  return locateImageJapan(imageInput, landmarks, onProgress, options);
+}
+
 export async function compareAgainstPublicLandmarks(file, landmarks, onProgress = () => {}) {
-  return locateImageWorldwide(file, landmarks, onProgress);
+  return locateImageJapan(file, landmarks, onProgress);
 }
 
 export function loadDinoModel(onProgress = () => {}) {
