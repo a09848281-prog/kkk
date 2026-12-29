@@ -17,7 +17,8 @@ import {
   extractOcrSearchPhrases,
   matchBinaryDescriptors,
   summarizeOsmFeatures,
-  fuseLocationEvidence
+  fuseLocationEvidence,
+  parseOptionalCoordinate
 } from "../src/osint-engine.js";
 
 const unitChecks = [];
@@ -39,6 +40,24 @@ async function checkAsync(name, fn) {
     throw error;
   }
 }
+
+check("Commons EXIF GPS decimal coordinates are parsed", () => {
+  assert.equal(parseOptionalCoordinate("35.681236", -90, 90), 35.681236);
+  assert.equal(parseOptionalCoordinate("139.767125", -180, 180), 139.767125);
+});
+check("Commons EXIF GPS degrees-minutes-seconds coordinates are parsed", () => {
+  const latitude = parseOptionalCoordinate("35°40'52.45\\"N", -90, 90);
+  const longitude = parseOptionalCoordinate("139°41'01.65\\"E", -180, 180);
+  assert.ok(Math.abs(latitude - 35.681236) < 0.00001);
+  assert.ok(Math.abs(longitude - 139.683792) < 0.00001);
+});
+check("Commons EXIF GPS hemisphere references preserve west and south signs", () => {
+  assert.ok(parseOptionalCoordinate("35°30'0", -90, 90, "S") < 0);
+  assert.ok(parseOptionalCoordinate("139°30'0", -180, 180, "W") < 0);
+});
+check("Commons EXIF rational GPS coordinates accept arrays", () => {
+  assert.ok(Math.abs(parseOptionalCoordinate([35, 40, 52.45], -90, 90) - 35.681236) < 0.00001);
+});
 
 check("Japan-only coordinate bounds accept Japanese islands and reject nearby countries", () => {
   assert.equal(isJapanCoordinate(35.68, 139.69), true);
