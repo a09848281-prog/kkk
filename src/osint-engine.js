@@ -605,6 +605,8 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
         baseRankPoints,
         mapNamePoints,
         commonsGpsPoints,
+        streetVisualMatches,
+        streetViewPoints,
         combinedEvidencePoints
       }
     };
