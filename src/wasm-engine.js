@@ -46,22 +46,56 @@ export async function analyzeImageFile(file) {
 }
 
 async function createBitmap(file) {
-  if (typeof createImageBitmap === "function") return createImageBitmap(file);
+  let bitmapError;
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      if (bitmap.width > 0 && bitmap.height > 0) return bitmap;
+      bitmap.close?.();
+      throw new Error("createImageBitmap returned an empty image.");
+    } catch (error) {
+      bitmapError = error;
+    }
+  }
+
+  // Safari / Android browser fallback: decode the local Blob through an
+  // HTMLImageElement, never through a remote URL or fetch(blob:...).
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.decoding = "async";
-    img.src = url;
-    await img.decode();
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const timer = setTimeout(() => finish(new Error("画像の読み込みが30秒でタイムアウトしました。")), 30000);
+      img.onload = () => finish();
+      img.onerror = () => finish(new Error("ブラウザがこの画像形式をデコードできません。"));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) {
+      throw new Error("画像の幅または高さが0です。");
+    }
     return {
       image: img,
       width: img.naturalWidth,
       height: img.naturalHeight,
       close() { URL.revokeObjectURL(url); }
     };
-  } catch (error) {
+  } catch (imageError) {
     URL.revokeObjectURL(url);
-    throw new Error("ブラウザがこの画像形式を画素解析できません: " + (error?.message || error));
+    throw new Error(
+      "画像をデコードできませんでした。JPEG / PNG / WebPへ変換して再試行してください。 "
+      + "createImageBitmap: " + (bitmapError?.message || "非対応")
+      + " / HTMLImageElement: " + (imageError?.message || String(imageError))
+    );
   }
 }
 
@@ -413,7 +447,14 @@ export async function runOrbDetection(canvas, onProgress = () => {}) {
     let src, gray, mask, keypoints, descriptors, orb;
     try {
       onProgress("画像をOpenCVの行列へ変換中…");
-      src = cv.imread(canvas);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Canvasの2Dコンテキストを取得できません。");
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+      // OpenCV.js recommends matFromImageData for the canvas->Mat path.
+      // It bypasses a second image decode step that can fail on mobile browsers.
+      src = typeof cv.matFromImageData === "function"
+        ? cv.matFromImageData(imageData)
+        : cv.imread(canvas);
       gray = new cv.Mat();
       mask = new cv.Mat();
       keypoints = new cv.KeyPointVector();
