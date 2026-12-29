@@ -45,8 +45,8 @@ function setMetric(id, value) {
 
 function handleFile(file) {
   if (!file) return;
-  if (!file.type.startsWith("image/")) {
-    toast("画像ファイルを選択してください。");
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)) {
+    toast("JPEG・PNG・WebP・AVIF画像を選択してください。");
     return;
   }
   if (file.size > 30 * 1024 * 1024) {
