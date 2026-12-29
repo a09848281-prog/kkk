@@ -1,1 +1,49 @@
-# kkk
+# NOVA GEO INTELLIGENCE
+
+Browser-only visual research prototype. Hosted on GitHub Pages.
+
+## 実装方針
+
+- JavaScript modules + browser APIs
+- WASM CPU inference only; no GPU inference backend is used.
+- Local image preview, image metrics and EXIF tag presence check.
+- Optional OpenCV.js WASM ORB keypoint extraction.
+- Optional DINOv2-small through Transformers.js + ONNX Runtime Web using the WASM device and quantized q8 weights.
+- Visual similarity ranking against a small catalog of public landmarks.
+- Leaflet + OpenStreetMap for public landmark map markers.
+- GitHub Actions validates JavaScript syntax and deploys the static site to GitHub Pages.
+
+## 使い方
+
+1. GitHub Pages の公開が完了したらサイトを開きます。
+2. JPEG / PNG / WebP 画像を選択します。画像はブラウザ内だけで扱います。
+3. 「画像をローカル解析」で寸法・エッジ密度・色の多様性・EXIFタグの有無を確認します。
+4. 必要に応じて「ORB特徴点解析」でOpenCV.jsを読み込みます。
+5. 「WASM AIモデルを読み込む」または「公開ランドマークと比較」を実行します。
+
+## 初回ロードと端末負荷
+
+DINOv2-smallのONNXモデルは大きく、初回は約220 MB程度のダウンロードが発生する場合があります。モデルはブラウザキャッシュに保存されることがあります。iPadやスマートフォンではメモリ・熱・ブラウザのタブ制限により時間がかかったり、実行できない場合があります。OpenCV.jsも初回にWASMランタイムをダウンロードします。
+
+## 重要な制約
+
+- このプロトタイプは一般的な写真から世界中の撮影座標を直接予測するものではありません。
+- DINOv2の類似度は参照画像との視覚的な近さであり、撮影地点の確率やGPS精度ではありません。
+- 現在の参照データベースは、登録済みの公開ランドマークのみです。私有地・個人宅・個人の居場所を特定する用途には設計されていません。
+- 画像本体を外部へアップロードしません。AIモデルの取得先（Hugging Face）と公開参照画像の取得先（Wikimedia Commons）、地図タイル（OpenStreetMap）には通信が発生します。
+- EXIFのGPSタグは「存在するか」だけを表示し、座標値は読み出して表示しません。
+- 公開参照画像の利用条件は、各ファイルのWikimedia Commonsページで確認してください。
+
+## 技術
+
+- Transformers.js: https://github.com/huggingface/transformers.js
+- Xenova/dinov2-small: https://huggingface.co/Xenova/dinov2-small
+- ONNX Runtime Web: https://onnxruntime.ai/docs/get-started/with-javascript/web.html
+- OpenCV.js: https://docs.opencv.org/4.x/d5/d10/tutorial_js_root.html
+- Leaflet: https://leafletjs.com/
+- Wikimedia Commons API: https://commons.wikimedia.org/wiki/Commons:API
+- OpenStreetMap: https://www.openstreetmap.org/copyright
+
+## Development
+
+No build step or server is required. Open via a local static HTTP server or use GitHub Pages. Opening index.html directly with file:// may block module imports and fetch requests.
