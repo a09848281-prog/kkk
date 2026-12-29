@@ -7,7 +7,11 @@ import {
   embeddingFromTensor,
   cosineSimilarity,
   extractImageVector,
-  haversineDistanceKm
+  haversineDistanceKm,
+  rawImageFromCanvas,
+  isJapanCoordinate,
+  isJapanLandCoordinate,
+  createJapanRefinementGrid
 } from "../src/landmark-engine.js";
 import {
   extractOcrSearchPhrases,
@@ -35,6 +39,56 @@ async function checkAsync(name, fn) {
     throw error;
   }
 }
+
+check("Japan-only coordinate bounds accept Japanese islands and reject nearby countries", () => {
+  assert.equal(isJapanCoordinate(35.68, 139.69), true);
+  assert.equal(isJapanCoordinate(24.45, 123.0), true);
+  assert.equal(isJapanCoordinate(37.56, 126.98), false);
+  assert.equal(isJapanCoordinate(25.03, 121.56), false);
+  assert.equal(isJapanCoordinate(31.23, 121.47), false);
+});
+check("Japanese land polygon filter distinguishes land from nearby sea", () => {
+  const polygons = [{
+    bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
+    rings: [[[138,35],[139,35],[139,36],[138,36],[138,35]]]
+  }];
+  assert.equal(isJapanLandCoordinate(35.5, 138.5, polygons), true);
+  assert.equal(isJapanLandCoordinate(36.2, 138.5, polygons), false);
+  assert.equal(isJapanLandCoordinate(35.5, 139.5, polygons), false);
+});
+check("Japan refinement grid remains within supplied land geometry", () => {
+  const polygons = [{
+    bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
+    rings: [[[138,35],[139,35],[139,36],[138,36],[138,35]]]
+  }];
+  const grid = createJapanRefinementGrid([{ lat: 35.5, lon: 138.5 }], polygons, {
+    radiusKm: 4.5, stepKm: 1.5, stage: "unit-test"
+  });
+  assert.ok(grid.length > 1);
+  assert.ok(grid.every((point) => isJapanLandCoordinate(point.lat, point.lon, polygons)));
+  assert.ok(grid.every((point) => point.stage === "unit-test"));
+});
+check("GeoCLIP RawImage is created from direct RGBA pixel data", () => {
+  let captured;
+  class FakeRawImage {
+    constructor(data, width, height, channels) {
+      captured = { data, width, height, channels };
+    }
+  }
+  const pixels = new Uint8ClampedArray([10,20,30,255,40,50,60,255]);
+  const canvas = {
+    width: 2, height: 1,
+    getContext() {
+      return { getImageData: () => ({ data: pixels }) };
+    }
+  };
+  const image = rawImageFromCanvas(FakeRawImage, canvas);
+  assert.ok(image instanceof FakeRawImage);
+  assert.equal(captured.data, pixels);
+  assert.equal(captured.width, 2);
+  assert.equal(captured.height, 1);
+  assert.equal(captured.channels, 4);
+});
 
 check("OCR text is converted to safe short search phrases", () => {
   const phrases = extractOcrSearchPhrases("京都駅\nKYOTO STATION\nTEL 09012345678");
