@@ -1,9 +1,17 @@
-const MAX_ANALYSIS_EDGE = 1100;
+const MAX_ANALYSIS_EDGE = 1600;
+const OPEN_CV_SOURCES = [
+  "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js",
+  "https://unpkg.com/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js",
+  "https://docs.opencv.org/4.x/opencv.js"
+];
+
+let openCvPromise;
 
 export async function analyzeImageFile(file) {
   const bitmap = await createBitmap(file);
   try {
-    const scale = Math.min(1, MAX_ANALYSIS_EDGE / Math.max(bitmap.width, bitmap.height));
+    const longestEdge = Math.max(bitmap.width, bitmap.height);
+    const scale = Math.min(1, MAX_ANALYSIS_EDGE / longestEdge);
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = document.createElement("canvas");
@@ -14,11 +22,17 @@ export async function analyzeImageFile(file) {
     ctx.drawImage(bitmap.image || bitmap, 0, 0, width, height);
 
     const pixels = ctx.getImageData(0, 0, width, height);
-    const { edgeDensity, colorDiversity } = calculateVisualMetrics(pixels);
-    const exif = await inspectExif(file);
-
-    return { width: bitmap.width, height: bitmap.height, edgeDensity, colorDiversity,
-      exifPresent: exif.present, gpsPresent: exif.gpsPresent, canvas };
+    const { edgeDensity, colorDiversity, brightness } = calculateVisualMetrics(pixels);
+    return {
+      width: bitmap.width,
+      height: bitmap.height,
+      analysisWidth: width,
+      analysisHeight: height,
+      edgeDensity,
+      colorDiversity,
+      brightness,
+      canvas
+    };
   } finally {
     bitmap.close?.();
   }
@@ -46,14 +60,17 @@ async function createBitmap(file) {
 
 function calculateVisualMetrics(imageData) {
   const { data, width, height } = imageData;
-  const total = width * height;
+  const pixelCount = width * height;
   const colorBins = new Set();
+  const gray = new Uint8Array(pixelCount);
+  let brightnessSum = 0;
   let edgeCount = 0;
-  const gray = new Uint8Array(total);
 
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
     const r = data[i], g = data[i + 1], b = data[i + 2];
-    gray[p] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+    const luminance = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+    gray[p] = luminance;
+    brightnessSum += luminance;
     colorBins.add((r >> 4) << 8 | (g >> 4) << 4 | (b >> 4));
   }
 
@@ -71,112 +88,113 @@ function calculateVisualMetrics(imageData) {
   const sampledPixels = Math.max(1, Math.ceil((width - 2) / 2) * Math.ceil((height - 2) / 2));
   return {
     edgeDensity: Number(Math.min(100, edgeCount / sampledPixels * 100).toFixed(1)),
-    colorDiversity: Number(Math.min(100, colorBins.size / 4096 * 100).toFixed(1))
+    colorDiversity: Number(Math.min(100, colorBins.size / 4096 * 100).toFixed(1)),
+    brightness: Number((brightnessSum / Math.max(1, pixelCount) / 255 * 100).toFixed(1))
   };
 }
 
-async function inspectExif(file) {
-  if (!file || !/^image\/jpeg$/i.test(file.type)) return { present: false, gpsPresent: false };
-  const buffer = await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer();
-  const view = new DataView(buffer);
-  if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) return { present: false, gpsPresent: false };
-
-  let offset = 2;
-  while (offset + 4 < view.byteLength) {
-    if (view.getUint8(offset) !== 0xff) break;
-    const marker = view.getUint8(offset + 1);
-    const length = view.getUint16(offset + 2, false);
-    if (length < 2 || offset + 2 + length > view.byteLength) break;
-    if (marker === 0xe1 && length >= 10) {
-      const start = offset + 4;
-      const isExif = view.getUint8(start) === 0x45 && view.getUint8(start + 1) === 0x78
-        && view.getUint8(start + 2) === 0x69 && view.getUint8(start + 3) === 0x66
-        && view.getUint8(start + 4) === 0 && view.getUint8(start + 5) === 0;
-      if (isExif) {
-        const tiff = start + 6;
-        if (tiff + 8 > view.byteLength) return { present: true, gpsPresent: false };
-        const byteOrder = view.getUint16(tiff, false);
-        const little = byteOrder === 0x4949;
-        if (!little && byteOrder !== 0x4d4d) return { present: true, gpsPresent: false };
-        const read16 = (p) => view.getUint16(p, little);
-        const read32 = (p) => view.getUint32(p, little);
-        const ifd0 = tiff + read32(tiff + 4);
-        if (ifd0 + 2 > view.byteLength) return { present: true, gpsPresent: false };
-        const count = read16(ifd0);
-        for (let i = 0; i < count; i++) {
-          const entry = ifd0 + 2 + i * 12;
-          if (entry + 12 > view.byteLength) break;
-          if (read16(entry) === 0x8825) return { present: true, gpsPresent: true };
-        }
-        return { present: true, gpsPresent: false };
-      }
-    }
-    offset += 2 + length;
-  }
-  return { present: false, gpsPresent: false };
+function sleep(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-let openCvPromise;
+function withTimeout(promise, timeoutMs, message) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => window.setTimeout(() => reject(new Error(message)), timeoutMs))
+  ]);
+}
 
-async function loadOpenCV() {
-  if (window.cv?.Mat && window.cv?.ORB_create) return window.cv;
-  if (openCvPromise) return openCvPromise;
-  openCvPromise = new Promise((resolve, reject) => {
+async function waitForOpenCvRuntime(timeoutMs = 75000) {
+  const started = Date.now();
+  let candidate;
+
+  while (Date.now() - started < timeoutMs) {
+    candidate = window.cv || globalThis.cv;
+    if (candidate && typeof candidate.then === "function") {
+      candidate = await withTimeout(candidate, Math.max(1000, timeoutMs - (Date.now() - started)),
+        "OpenCVのWASM初期化がタイムアウトしました。");
+      if (candidate?.Mat && (candidate.ORB_create || candidate.ORB?.create)) return candidate;
+    } else if (candidate?.Mat && (candidate.ORB_create || candidate.ORB?.create)) {
+      return candidate;
+    }
+    await sleep(120);
+  }
+
+  throw new Error("OpenCV.jsは読み込まれましたが、WASMランタイムが初期化されませんでした。");
+}
+
+async function loadOpenCvFromSource(source) {
+  await new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.async = true;
-    script.src = "https://docs.opencv.org/4.x/opencv.js";
-    const started = Date.now();
-    let promiseHandled = false;
-    const timer = window.setInterval(() => {
-      const cv = window.cv;
-      if (cv?.Mat && cv?.ORB_create) {
-        window.clearInterval(timer);
-        resolve(cv);
-      } else if (cv instanceof Promise && !promiseHandled) {
-        promiseHandled = true;
-        cv.then((runtime) => {
-          const ready = runtime?.Mat ? runtime : window.cv;
-          if (ready?.Mat && ready?.ORB_create) {
-            window.cv = ready;
-            window.clearInterval(timer);
-            resolve(ready);
-          }
-        }).catch((error) => {
-          window.clearInterval(timer);
-          reject(error);
-        });
-      } else if (Date.now() - started > 45000) {
-        window.clearInterval(timer);
-        reject(new Error("OpenCV.jsのWASM初期化がタイムアウトしました。"));
-      }
-    }, 100);
-    script.onerror = () => {
-      window.clearInterval(timer);
-      reject(new Error("OpenCV.jsを読み込めませんでした。ネットワークを確認してください。"));
-    };
+    script.crossOrigin = "anonymous";
+    script.referrerPolicy = "no-referrer";
+    script.src = source;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("スクリプト取得に失敗: " + new URL(source).host));
     document.head.append(script);
-  }).catch((error) => {
+  });
+  return waitForOpenCvRuntime();
+}
+
+async function loadOpenCV(onProgress = () => {}) {
+  const current = window.cv || globalThis.cv;
+  if (current?.Mat && (current.ORB_create || current.ORB?.create)) return current;
+  if (openCvPromise) return openCvPromise;
+
+  openCvPromise = (async () => {
+    const failures = [];
+    for (let index = 0; index < OPEN_CV_SOURCES.length; index++) {
+      const source = OPEN_CV_SOURCES[index];
+      onProgress("OpenCV.js取得中 (" + (index + 1) + "/" + OPEN_CV_SOURCES.length + "): " + new URL(source).host);
+      try {
+        const cv = await loadOpenCvFromSource(source);
+        onProgress("OpenCV.js / WASM 初期化完了");
+        return cv;
+      } catch (error) {
+        failures.push(error.message || String(error));
+      }
+    }
+    throw new Error("OpenCV.jsを読み込めませんでした。3つの配信元を試しました。詳細: " + failures.join(" / "));
+  })().catch((error) => {
     openCvPromise = null;
     throw error;
   });
   return openCvPromise;
 }
 
-export async function runOrbDetection(canvas) {
-  const cv = await loadOpenCV();
+export async function runOrbDetection(canvas, onProgress = () => {}) {
+  const cv = await loadOpenCV(onProgress);
   let src, gray, mask, keypoints, descriptors, orb;
   try {
+    onProgress("画像をOpenCVの行列へ変換中…");
     src = cv.imread(canvas);
     gray = new cv.Mat();
     mask = new cv.Mat();
     keypoints = new cv.KeyPointVector();
     descriptors = new cv.Mat();
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-    orb = cv.ORB_create(1200);
+
+    const createOrb = cv.ORB_create || cv.ORB?.create;
+    if (typeof createOrb !== "function") throw new Error("このOpenCVビルドにORB APIがありません。");
+    orb = createOrb.call(cv, 2500);
+    onProgress("ORB特徴点を検出中…");
     orb.detectAndCompute(gray, mask, keypoints, descriptors);
-    return { keypoints: keypoints.size(), descriptorRows: descriptors.rows, engine: "OpenCV.js / WASM" };
+
+    return {
+      keypoints: keypoints.size(),
+      descriptorRows: descriptors.rows,
+      descriptorColumns: descriptors.cols,
+      imageWidth: canvas.width,
+      imageHeight: canvas.height,
+      engine: "OpenCV.js / WASM CPU"
+    };
   } finally {
-    src?.delete(); gray?.delete(); mask?.delete();
-    keypoints?.delete(); descriptors?.delete(); orb?.delete();
+    src?.delete();
+    gray?.delete();
+    mask?.delete();
+    keypoints?.delete();
+    descriptors?.delete();
+    orb?.delete();
   }
 }
