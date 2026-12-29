@@ -6,6 +6,7 @@ const app = readFileSync("src/app.js", "utf8");
 const wasm = readFileSync("src/wasm-engine.js", "utf8");
 const ai = readFileSync("src/landmark-engine.js", "utf8");
 const landmarks = JSON.parse(readFileSync("data/landmarks.json", "utf8"));
+const metadata = readFileSync("src/metadata.js", "utf8");
 
 assert.match(html, /src\/app\.js/);
 assert.match(html, /styles\.css/);
@@ -24,7 +25,15 @@ for (const item of landmarks) {
 assert.match(ai, /device:\s*"wasm"/);
 assert.match(ai, /dtype:\s*"q8"/);
 assert.match(wasm, /ORB_create/);
-assert.match(wasm, /inspectExif/);
+assert.match(wasm, /loadOpenCvFromSource/);
+assert.match(wasm, /@techstark\/opencv-js/);
+assert.match(metadata, /exifr\.gps/);
+assert.match(metadata, /full\.esm\.mjs/);
+assert.ok(existsSync("src/metadata.js"));
+assert.match(html, /id="metadataRows"/);
+assert.match(html, /id="showExifGpsButton"/);
+assert.match(app, /progress_total/);
+assert.match(app, /maxZoom:\s*19/);
 assert.match(app, /image\/jpeg/);
 assert.doesNotMatch([app, wasm, ai].join("\n"), /navigator\.gpu|requestAdapter\s*\(/i);
 
