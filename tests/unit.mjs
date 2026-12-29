@@ -17,6 +17,8 @@ import {
 } from "../src/landmark-engine.js";
 import {
   extractOcrSearchPhrases,
+  filterOcrWords,
+  measureImageTextSignal,
   matchBinaryDescriptors,
   summarizeOsmFeatures,
   fuseLocationEvidence,
@@ -227,6 +229,26 @@ check("KartaView parser supports alternate payload shapes and excludes non-Japan
   }, { id: "x", lat: 48.8, lon: 2.3 }), []);
 });
 
+check("OCR word filter rejects low-confidence hallucinations and symbol noise", () => {
+  const words = filterOcrWords([
+    { text: "東京駅", confidence: 96 },
+    { text: "SHIBUYA", confidence: 88 },
+    { text: "xqv", confidence: 24 },
+    { text: "@@@@", confidence: 99 },
+    { text: "111111", confidence: 99 },
+    { text: "aaaaa", confidence: 91 },
+    { text: "京都", confidence: 64 }
+  ]);
+  assert.deepEqual(words.map((word) => word.text), ["東京駅", "SHIBUYA"]);
+});
+check("OCR word filter accepts Japanese and English only above the strict confidence threshold", () => {
+  const words = filterOcrWords([
+    { text: "金閣寺", confidence: 65 },
+    { text: "KYOTO", confidence: 65 },
+    { text: "大阪", confidence: 64 }
+  ]);
+  assert.deepEqual(words.map((word) => word.text), ["金閣寺", "KYOTO"]);
+});
 check("OCR text is converted to safe short search phrases", () => {
   const phrases = extractOcrSearchPhrases("京都駅\nKYOTO STATION\nTEL 09012345678");
   assert.ok(phrases.includes("京都駅"));
@@ -255,17 +277,17 @@ check("Evidence fusion promotes a candidate with a geotagged visual match", () =
   assert.equal(ranked[0].geoClipOriginalRank, 2);
   assert.equal(ranked[0].evidence.geotaggedVisualMatches, 1);
 });
-check("KartaView visual descriptor matches can support a candidate without overriding unmatched scenes", () => {
+check("KartaView evidence requires both local descriptors and GeoCLIP image agreement", () => {
   const candidates = [
     { id: "street-a", lat: 35.0, lon: 139.0, geoRank: 1 },
     { id: "street-b", lat: 35.1, lon: 139.1, geoRank: 2 }
   ];
+  const noSemanticAgreement = fuseLocationEvidence(candidates, {
+    streetView: [{ candidateId: "street-b", visualMatches: 20, geoclipImageSimilarity: 0.72 }]
+  });
+  assert.equal(noSemanticAgreement[0].id, "street-a");
   const ranked = fuseLocationEvidence(candidates, {
-    streetView: [{
-      candidateId: "street-b",
-      visualMatches: 8,
-      visualSimilarity: 4.5
-    }]
+    streetView: [{ candidateId: "street-b", visualMatches: 8, geoclipImageSimilarity: 0.91 }]
   });
   assert.equal(ranked[0].id, "street-b");
   assert.equal(ranked[0].evidence.streetVisualMatches, 1);
@@ -404,6 +426,34 @@ globalThis.document = {
 };
 
 try {
+  const previousSignalDocument = globalThis.document;
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "canvas");
+      const canvas = { width: 0, height: 0 };
+      canvas.getContext = () => ({
+        drawImage() {},
+        getImageData() {
+          const data = new Uint8ClampedArray(96 * 96 * 4);
+          for (let i = 0; i < 96 * 96; i++) {
+            data[i * 4] = 255;
+            data[i * 4 + 1] = 255;
+            data[i * 4 + 2] = 255;
+            data[i * 4 + 3] = 255;
+          }
+          return { data };
+        }
+      });
+      return canvas;
+    }
+  };
+  check("OCR image signal classifier skips a blank white image", () => {
+    const signal = measureImageTextSignal({ width: 640, height: 480 });
+    assert.equal(signal.usable, false);
+    assert.equal(signal.reason, "ほぼ単色・低情報画像");
+  });
+  globalThis.document = previousSignalDocument;
+
   const fakeCanvas = { width: 192, height: 192 };
   const result = makeFastBriefFallback(fakeCanvas, 200);
   check("FAST fallback reports an engine name", () => {
