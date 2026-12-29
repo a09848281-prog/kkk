@@ -94,7 +94,7 @@ export async function compareAgainstPublicLandmarks(file, landmarks, onProgress 
         const cosine = cosineSimilarity(sourceVector, vector);
         results.push({
           ...landmark, imageUrl: reference.url, imageTitle: reference.title, cosine,
-          similarity: Math.max(0, Math.min(100, Math.round((cosine + 1) * 50)))
+          similarity: Math.max(0, Math.min(100, Math.round(cosine * 100)))
         });
       } catch (error) {
         results.push({ ...landmark, error: error.message, similarity: null });
