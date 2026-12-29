@@ -38,7 +38,8 @@ const importantIds = [
   "brightnessMetric","analysisResolution","opencvStatus","dinoStatus",
   "metadataState","metadataRows","showExifGpsButton","gpsCoordinateText",
   "progressWrap","progressBar","progressText","progressBytes",
-  "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",\n  "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence",
+  "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
+  "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence",
   "toast","runtimeStatus"
 ];
 for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
