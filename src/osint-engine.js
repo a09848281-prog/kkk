@@ -138,6 +138,63 @@ export function filterOcrWords(words, minimumConfidence = 65) {
   return accepted;
 }
 
+function normalizeOcrComparisonText(value) {
+  return String(value || "").normalize("NFKC").toLocaleLowerCase()
+    .replace(/[\\s\\p{P}\\p{S}]+/gu, "");
+}
+
+function createOcrContrastCanvas(source) {
+  const width = Math.min(1800, Math.max(1, source.width));
+  const height = Math.max(1, Math.round(source.height * width / source.width));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("OCR補正Canvasを作成できません。");
+  context.drawImage(source, 0, 0, width, height);
+  const frame = context.getImageData(0, 0, width, height);
+  const gray = new Uint8Array(width * height);
+  const histogram = new Uint32Array(256);
+  for (let index = 0, pixel = 0; index < frame.data.length; index += 4, pixel++) {
+    const value = Math.round(0.299 * frame.data[index] + 0.587 * frame.data[index + 1] + 0.114 * frame.data[index + 2]);
+    gray[pixel] = value;
+    histogram[value]++;
+  }
+
+  // Otsu thresholding creates an independent high-contrast OCR view.
+  const total = gray.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * histogram[i];
+  let backgroundWeight = 0, backgroundSum = 0, bestVariance = -1, threshold = 127;
+  for (let i = 0; i < 256; i++) {
+    backgroundWeight += histogram[i];
+    if (!backgroundWeight) continue;
+    const foregroundWeight = total - backgroundWeight;
+    if (!foregroundWeight) break;
+    backgroundSum += i * histogram[i];
+    const meanBackground = backgroundSum / backgroundWeight;
+    const meanForeground = (sum - backgroundSum) / foregroundWeight;
+    const betweenVariance = backgroundWeight * foregroundWeight
+      * (meanBackground - meanForeground) ** 2;
+    if (betweenVariance > bestVariance) {
+      bestVariance = betweenVariance;
+      threshold = i;
+    }
+  }
+
+  const output = context.createImageData(width, height);
+  for (let pixel = 0; pixel < gray.length; pixel++) {
+    const value = gray[pixel] >= threshold ? 255 : 0;
+    const offset = pixel * 4;
+    output.data[offset] = value;
+    output.data[offset + 1] = value;
+    output.data[offset + 2] = value;
+    output.data[offset + 3] = 255;
+  }
+  context.putImageData(output, 0, 0);
+  return canvas;
+}
+
 export async function recognizeSceneText(canvas, onProgress = () => {}) {
   if (!canvas || !canvas.width || !canvas.height) throw new Error("OCR対象の画像がありません。");
   const signal = measureImageTextSignal(canvas);
@@ -145,11 +202,11 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
     onProgress({ status: "ocr-empty", message: "画像に文字を読み取れる輪郭がほとんどないため、誤読防止でOCRを省略しました。" });
     return {
       text: "", confidence: null, phrases: [], words: [],
-      rejectedWordCount: 0, skipped: true, signal
+      rejectedWordCount: 0, skipped: true, agreement: 0, signal
     };
   }
 
-  onProgress({ status: "ocr", message: "高信頼度の日本語・英語文字だけを抽出中…" });
+  onProgress({ status: "ocr", message: "元画像とコントラスト補正版の2回で文字を検証中…" });
   const createWorker = await loadTesseract();
   let worker;
   try {
@@ -160,8 +217,8 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
       logger: (info) => {
         if (info?.status) onProgress({
           status: "ocr-progress",
-          message: "OCR: " + info.status,
-          progress: Number.isFinite(info.progress) ? info.progress * 100 : null
+          message: "OCR二重確認: " + info.status,
+          progress: Number.isFinite(info.progress) ? info.progress * 50 : null
         });
       }
     }), 240000, "日本語・英語OCRモデルの準備が4分でタイムアウトしました。");
@@ -171,15 +228,33 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
       preserve_interword_spaces: "1"
     });
 
-    const result = await withTimeout(worker.recognize(canvas), 180000,
-      "画像内文字の認識が3分でタイムアウトしました。");
-    const data = result?.data || {};
-    const rawWords = Array.isArray(data.words) ? data.words : [];
-    const accepted = filterOcrWords(rawWords, 65);
+    const originalResult = await withTimeout(worker.recognize(canvas), 180000,
+      "元画像の文字認識が3分でタイムアウトしました。");
+    const contrastCanvas = createOcrContrastCanvas(canvas);
+    onProgress({ status: "ocr-progress", message: "2回目: コントラスト補正画像で同じ文字か照合中…", progress: 50 });
+    const contrastResult = await withTimeout(worker.recognize(contrastCanvas), 180000,
+      "補正画像の文字認識が3分でタイムアウトしました。");
+
+    const originalWords = filterOcrWords(originalResult?.data?.words || [], 75);
+    const contrastWords = filterOcrWords(contrastResult?.data?.words || [], 75);
+    const originalText = normalizeOcrComparisonText(originalWords.map((word) => word.text).join(" "));
+    const contrastText = normalizeOcrComparisonText(contrastWords.map((word) => word.text).join(" "));
+
+    const agreed = new Map();
+    for (const word of [...originalWords, ...contrastWords]) {
+      const token = normalizeOcrComparisonText(word.text);
+      if (!token || token.length < 2) continue;
+      // Require the same lexical content in both independent OCR views.
+      if (!originalText.includes(token) || !contrastText.includes(token)) continue;
+      const current = agreed.get(token);
+      if (!current || word.confidence > current.confidence) agreed.set(token, word);
+    }
+
+    const accepted = [...agreed.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 40);
     const meanConfidence = accepted.length
       ? accepted.reduce((total, word) => total + word.confidence, 0) / accepted.length
       : null;
-    const text = meanConfidence !== null && meanConfidence >= 65
+    const text = meanConfidence !== null && meanConfidence >= 75
       ? accepted.map((word) => word.text).join(" ").trim()
       : "";
     const phrases = text ? extractOcrSearchPhrases(text, 5) : [];
@@ -187,11 +262,13 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
     return {
       text,
       confidence: meanConfidence === null ? null : Number(meanConfidence.toFixed(1)),
-      engineConfidence: Number.isFinite(data.confidence) ? data.confidence : null,
+      engineConfidence: Number.isFinite(originalResult?.data?.confidence)
+        ? originalResult.data.confidence : null,
       phrases,
-      words: accepted.slice(0, 100),
-      rejectedWordCount: Math.max(0, rawWords.length - accepted.length),
+      words: accepted,
+      rejectedWordCount: Math.max(0, originalWords.length + contrastWords.length - accepted.length * 2),
       skipped: false,
+      agreement: accepted.length,
       signal
     };
   } finally {
