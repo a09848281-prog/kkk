@@ -12,6 +12,7 @@ import {
   haversineDistanceKm,
   rawImageFromCanvas,
   assessPhotoInformation,
+  poolDinoVprFeatures,
   isJapanCoordinate,
   isJapanLandCoordinate,
   createJapanRefinementGrid
@@ -230,6 +231,15 @@ check("KartaView parser supports alternate payload shapes and excludes non-Japan
   }, { id: "x", lat: 48.8, lon: 2.3 }), []);
 });
 
+check("DINOv2 patch descriptors are mean-pooled and L2-normalized", () => {
+  const pooled = poolDinoVprFeatures({
+    dims: [1, 3, 2],
+    data: new Float32Array([99, 99, 1, 0, 0, 1])
+  });
+  assert.equal(pooled.length, 2);
+  assert.ok(Math.abs(pooled[0] - Math.SQRT1_2) < 1e-6);
+  assert.ok(Math.abs(pooled[1] - Math.SQRT1_2) < 1e-6);
+});
 check("OCR word filter rejects low-confidence hallucinations and symbol noise", () => {
   const words = filterOcrWords([
     { text: "東京駅", confidence: 96 },
@@ -288,7 +298,7 @@ check("KartaView evidence requires both local descriptors and GeoCLIP image agre
   });
   assert.equal(noSemanticAgreement[0].id, "street-a");
   const ranked = fuseLocationEvidence(candidates, {
-    streetView: [{ candidateId: "street-b", visualMatches: 8, geoclipImageSimilarity: 0.91 }]
+    streetView: [{ candidateId: "street-b", visualMatches: 8, geoclipImageSimilarity: 0.91, dinoImageSimilarity: 0.88 }]
   });
   assert.equal(ranked[0].id, "street-b");
   assert.equal(ranked[0].evidence.streetVisualMatches, 1);
