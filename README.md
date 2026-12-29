@@ -1,48 +1,58 @@
-# NOVA GEO INTELLIGENCE
+# NOVA GEO INTELLIGENCE v0.7.0
 
-Browser-only photo geolocation research prototype. Hosted on GitHub Pages.
+Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
-## Four-stage analysis
+## Japan-only location analysis
 
-1. **EXIF / XMP / IPTC** — Read metadata locally. GPS stays hidden until the user explicitly chooses to display it.
-2. **AI geolocation** — GeoCLIP Large (Q4, approximately 236.8 MB model weights) embeds the photo and compares it against the model's 100,000-coordinate GPS gallery. The browser uses ONNX Runtime Web with WASM CPU. For non-square photos, the app uses a center crop and up to four corner crops, then averages the normalized embeddings.
-3. **Visual reference search** — Japanese and English OCR runs locally with Tesseract.js. Safe text/place-name queries are sent to Wikimedia Commons to find public reference images. The selected local photo and downloaded thumbnails are compared using FAST keypoints and oriented BRIEF descriptors.
-4. **Map / OSINT corroboration** — The app queries OpenStreetMap Overpass around the top GeoCLIP candidates for named places, roads, buildings, water features, natural features, tourism and historic tags. OCR place names are compared with nearby map names. Candidates can be re-ranked only when explicit corroborating evidence exists: OCR/map-name matches or visually matching public Commons images with GPS metadata near a candidate.
+The active location workflow is restricted to Japanese land polygons. It does not rank South Korea, China, Taiwan, or other countries as location candidates.
 
-## Privacy and network use
+1. **EXIF / XMP / IPTC** — Read metadata locally. Exact EXIF GPS remains hidden until the user explicitly chooses to display it.
+2. **GeoCLIP image features** — Decode the selected photo into local Canvas pixels and construct a Transformers.js `RawImage` directly from the RGBA pixel buffer. This avoids asking the model to decode a second image URL.
+3. **Japan land filtering** — Load the simplified 47-prefecture GeoJSON geometry in `data/japan-land.json`. Candidate GPS gallery coordinates are filtered using point-in-polygon checks, including polygon holes. Coordinates outside the Japanese land polygons are excluded.
+4. **Three-stage search** — Score the Japan-only subset of GeoCLIP's 100,000-point coordinate gallery, then refine around spatially separated top results. The second pass uses approximately 1.5 km grid spacing; the final pass uses approximately 0.4 km spacing. Grid points are kept only when they fall inside the Japan land geometry.
+5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass for roads, buildings, water, terrain, named places, and facilities.
+6. **Evidence fusion** — GeoCLIP ranking is kept as the baseline. A candidate is re-ranked only when corroborating OCR/map-name matches or GPS-tagged visual reference matches exist.
 
-- The original selected photo is decoded and analysed in the browser; the image itself is not uploaded.
-- EXIF, GPS and OCR are processed locally. Exact EXIF GPS remains hidden until the user explicitly reveals it.
-- OCR place/name search phrases are sent to Wikimedia Commons. Candidate coordinates are sent to public OpenStreetMap Overpass endpoints. These are external requests needed for the corroboration stages.
-- The GeoCLIP model, Tesseract OCR runtime/language files, Commons thumbnails and map tiles are downloaded from their respective public services.
-- The OCR query filter excludes obvious contact / telephone / postal-address lines. It is not a guarantee that all sensitive text can be recognized and filtered perfectly.
-- The application is intended for public landmarks and general scene research. Do not use it to identify a private person's home, routine or sensitive whereabouts.
+## Image decoding and ORB
+
+- Image decoding tries `createImageBitmap` first, then an HTMLImageElement URL backed by the local file Blob.
+- ORB uses `cv.matFromImageData` to create the OpenCV matrix from Canvas pixels. It falls back to `cv.imread` only for builds without the pixel-data API.
+- If OpenCV cannot initialize, FAST-9 + oriented BRIEF-256 remains available as a browser-side fallback.
+- GeoCLIP builds `RawImage` from the Canvas RGBA pixel buffer using the documented constructor, with a `fromCanvas` fallback for non-standard builds.
 
 ## Important accuracy limits
 
-- GeoCLIP returns a ranking over its 100,000-coordinate gallery. Its rank or softmax-derived gallery score is **not** a calibrated probability and is not an exact GPS fix. A true location may be absent from the gallery.
-- Multi-crop can help when a landmark occupies only part of a wide/tall image, but can also change rankings. It is not a measured accuracy guarantee.
-- Commons is a limited public-image search, not a search of the entire Internet and not a general Google-style reverse image search.
-- FAST + BRIEF match counts are supporting visual evidence, not a calibrated confidence score. They are sensitive to viewpoint, resolution, lighting and image compression.
-- OpenStreetMap corroboration evaluates map features around candidate coordinates; it does not automatically compare Street View panoramas, exact rooflines, shadows or manholes. OSM coverage varies by location.
-- When OCR, Commons or Overpass is unavailable, GeoCLIP results remain available and the UI reports the missing corroboration stage.
-- The model and APIs have not been validated against a comprehensive, independently labelled real-photo benchmark. Do not treat results as proof of a person's location.
+- "Japan only" means points are constrained to the Japan land polygons in the included dataset. Border geometry is a simplified prefecture dataset, not a legal survey or an authoritative maritime-boundary model.
+- GeoCLIP still uses its pretrained global model. Restricting its candidate coordinates to Japan changes the search space; it does not fine-tune the model specifically for Japanese scenes.
+- The 1.5 km and 0.4 km figures describe candidate grid spacing, not guaranteed location accuracy. GeoCLIP may have kilometre-scale error or fail on indoor, generic, heavily cropped, night, or low-quality photos.
+- GeoCLIP scores and candidate ranks are not calibrated probabilities.
+- Commons is a limited public-image search, not a search of the entire Internet. FAST+BRIEF match counts are supporting evidence, not a calibrated confidence score.
+- OSM feature corroboration depends on local map coverage. It does not automatically compare Street View panoramas, roofline geometry, shadow direction, or manholes.
+- When OCR, Commons, or Overpass is unavailable, the Japan-only GeoCLIP candidates remain available and the UI reports the missing evidence stage.
+
+## Privacy and network use
+
+- The selected photo pixels are analysed locally in the browser; the original photo is not uploaded.
+- EXIF, GPS, and OCR are processed locally. EXIF coordinates stay hidden unless explicitly revealed.
+- OCR place/name phrases are sent to Wikimedia Commons. The top Japan candidate coordinates are sent to public OpenStreetMap Overpass endpoints.
+- The model weights, 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, thumbnails, and map tiles are downloaded from their respective services.
+- OCR query filtering excludes obvious telephone, email, and postal-address lines, but cannot guarantee that every sensitive string will be recognised and removed.
+- Use this prototype for public landmarks and general scene research, not to identify a private person's home, routine, or sensitive whereabouts.
 
 ## Development and tests
 
-No build step is required. Open the GitHub Pages URL or run a local static HTTP server. Opening `index.html` directly via `file://` may block JavaScript module imports and network fetches.
+Serve the repository through HTTP or GitHub Pages. Opening `index.html` directly with `file://` may block ES module imports and network requests.
 
-CI checks JavaScript syntax, unit tests, smoke checks, a 100-point+ static audit, Chromium browser integration and public landmark data. Chromium automation verifies the processing pipeline with synthetic test imagery. It does not establish real-world location accuracy or replace testing on iPad Safari / Android Chrome.
+CI validates JavaScript syntax, unit tests, smoke tests, a 100-point+ static audit, Chromium browser integration, and landmark/land-geometry data. Automated tests use synthetic images and do not establish real-world geolocation accuracy or replace iPad Safari / Android Chrome device testing.
 
-## Technologies
+## Data and technology sources
 
-- GeoCLIP: https://github.com/VicenteVivan/GeoCLIP
-- GeoCLIP model: https://huggingface.co/Xenova/geoclip-large-patch14
-- Transformers.js: https://github.com/huggingface/transformers.js
-- ONNX Runtime Web: https://onnxruntime.ai/docs/get-started/with-javascript/web.html
-- OpenCV.js: https://docs.opencv.org/4.x/d5/d10/tutorial_js_root.html
+- GeoCLIP model and 100K coordinate gallery: https://huggingface.co/Xenova/geoclip-large-patch14
+- GeoCLIP paper: https://arxiv.org/abs/2309.16020
+- Transformers.js image API: https://huggingface.co/docs/transformers.js/v3.8.1/api/utils/image
+- OpenCV.js Canvas-to-Mat API: https://docs.opencv.org/5.0/js_tutorials/js_gui/js_image_display/js_image_display.html
+- Japan prefecture polygons: https://github.com/dataofjapan/land
 - Tesseract.js: https://github.com/naptha/tesseract.js
 - Wikimedia Commons API: https://commons.wikimedia.org/wiki/Commons:API
 - OpenStreetMap Overpass API: https://wiki.openstreetmap.org/wiki/Overpass_API
 - Leaflet: https://leafletjs.com/
-- OpenStreetMap: https://www.openstreetmap.org/copyright
