@@ -133,7 +133,7 @@ function readImageMetadata(info, key) {
   return metadataValue(info?.extmetadata, key);
 }
 
-function parseOptionalCoordinate(value, min, max, reference = "") {
+export function parseOptionalCoordinate(value, min, max, reference = "") {
   if (value === undefined || value === null || value === "") return null;
   if (Array.isArray(value)) {
     const parts = value.map(Number);
@@ -144,11 +144,11 @@ function parseOptionalCoordinate(value, min, max, reference = "") {
     }
   }
   const source = String(value).replace(/<[^>]*>/g, "").trim();
-  const values = source.match(/[+-]?\\d+(?:\\.\\d+)?/g) || [];
+  const values = source.match(/[+-]?\d+(?:\.\d+)?/g) || [];
   if (!values.length) return null;
   let number = Number(values[0]);
   if (values.length >= 2 && values.length <= 3
-    && /[°'′"″:]|\\b(?:deg|degree)\\b/i.test(source)) {
+    && /[°'′"″:]|\b(?:deg|degree)\b/i.test(source)) {
     const degrees = Math.abs(Number(values[0]));
     const minutes = Math.abs(Number(values[1]));
     const seconds = values.length === 3 ? Math.abs(Number(values[2])) : 0;
