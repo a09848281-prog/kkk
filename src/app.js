@@ -1,6 +1,6 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js";
-import { parsePhotoMetadata } from "./metadata.js";
-import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.2.1";
+import { parsePhotoMetadata } from "./metadata.js?v=0.2.1";
+import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.2.1";
 
 const $ = (id) => document.getElementById(id);
 const state = {
