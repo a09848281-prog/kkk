@@ -111,7 +111,10 @@ export async function parsePhotoMetadata(file) {
   ]);
   let extraCount = 0;
   for (const [key, value] of Object.entries(source)) {
-    if (knownKeys.has(key) || hiddenLocationKeys.has(key) || value === undefined || value === null) continue;
+    const isPreciseGpsField = /latitude|longitude|gpsposition|gpscoordinate/i.test(key);
+    const isDeviceSerial = /serialnumber/i.test(key);
+    if (knownKeys.has(key) || hiddenLocationKeys.has(key) || isPreciseGpsField || isDeviceSerial
+      || value === undefined || value === null) continue;
     if (extraCount >= 36) break;
     rows.push({ label: "その他: " + key, value: formatValue(value, key) });
     extraCount++;
