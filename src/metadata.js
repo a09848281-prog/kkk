@@ -42,8 +42,8 @@ function firstValue(source, keys) {
 
 function formatValue(value, label) {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? "—" : value.toLocaleString();
-  if (ArrayBuffer.isView(value)) value = Array.from(value);
-  if (Array.isArray(value)) return value.map((item) => formatValue(item, label)).join(", ");
+  if (ArrayBuffer.isView(value)) value = Array.from(value).slice(0, 24);
+  if (Array.isArray(value)) return value.slice(0, 24).map((item) => formatValue(item, label)).join(", ").slice(0, 240);
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return "—";
     if (label === "絞り") return "f/" + value.toFixed(1);
