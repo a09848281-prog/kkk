@@ -6,11 +6,12 @@ Browser-only visual research prototype. Hosted on GitHub Pages.
 
 - JavaScript modules + browser APIs
 - WASM CPU inference only; no GPU inference backend is used.
-- Local image preview, image metrics and EXIF tag presence check.
-- Optional OpenCV.js WASM ORB keypoint extraction.
+- Local image preview, edge/color/brightness metrics and detailed EXIF/XMP/IPTC parsing with Exifr.
+- GPS coordinates are parsed locally and remain hidden until the user explicitly chooses to display the photo's own metadata location on the map.
+- Optional OpenCV.js WASM ORB keypoint extraction, with multiple CDN fallbacks and runtime readiness checks.
 - Optional DINOv2-small through Transformers.js + ONNX Runtime Web using the WASM device and quantized q8 weights.
 - Visual similarity ranking against a small catalog of public landmarks.
-- Leaflet + OpenStreetMap for public landmark map markers.
+- Leaflet + OpenStreetMap, up to zoom level 19, with ranked candidates focused at street level.
 - GitHub Actions validates JavaScript syntax and deploys the static site to GitHub Pages.
 
 ## GitHub Pages の初回設定
@@ -26,10 +27,11 @@ GitHub Pagesの作成権限はこのリポジトリ連携から付与できな�
 ## 使い方
 
 1. GitHub Pages の公開が完了したらサイトを開きます。
-2. JPEG / PNG / WebP 画像を選択します。画像はブラウザ内だけで扱います。
-3. 「画像をローカル解析」で寸法・エッジ密度・色の多様性・EXIFタグの有無を確認します。
-4. 必要に応じて「ORB特徴点解析」でOpenCV.jsを読み込みます。
-5. 「WASM AIモデルを読み込む」または「公開ランドマークと比較」を実行します。
+2. JPEG / PNG / WebP / AVIF 画像を選択します。画像はブラウザ内だけで扱います。
+3. 「画像をローカル解析」で寸法・エッジ密度・色の多様性・平均輝度・詳細なEXIF/XMP/IPTCを確認します。
+4. GPS座標が含まれる写真では、専用ボタンを押すと座標が表示され、地図上にピンを表示します。初期状態ではGPS座標は隠されています。
+5. 必要に応じて「ORB特徴点解析」でOpenCV.jsを読み込みます。
+6. 「WASM AIモデルを読み込む」または「公開ランドマークと比較」を実行します。ダウンロードは実際のバイト数と進捗率を表示します。
 
 ## 初回ロードと端末負荷
 
@@ -41,7 +43,7 @@ DINOv2-smallのONNXモデルは大きく、初回ダウンロード量は量子�
 - DINOv2の類似度は参照画像との視覚的な近さであり、撮影地点の確率やGPS精度ではありません。
 - 現在の参照データベースは、登録済みの公開ランドマークのみです。私有地・個人宅・個人の居場所を特定する用途には設計されていません。
 - 画像本体を外部へアップロードしません。AIモデルの取得先（Hugging Face）と公開参照画像の取得先（Wikimedia Commons）、地図タイル（OpenStreetMap）には通信が発生します。
-- EXIFのGPSタグは「存在するか」だけを表示し、座標値は読み出して表示しません。
+- EXIF/GPS情報は写真を選んだ端末内だけで解析します。座標は初期状態で隠され、専用ボタンを押したときにだけ地図へ表示されます。
 - 公開参照画像の利用条件は、各ファイルのWikimedia Commonsページで確認してください。
 
 ## 技術
