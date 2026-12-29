@@ -125,9 +125,40 @@ function metadataValue(metadata, key) {
   return value === undefined || value === null ? "" : String(value).replace(/<[^>]*>/g, "").trim();
 }
 
-function parseOptionalCoordinate(value, min, max) {
-  const number = Number(String(value).replace(/[^0-9.+-]/g, ""));
-  return Number.isFinite(number) && number >= min && number <= max ? number : null;
+function readImageMetadata(info, key) {
+  const item = Array.isArray(info?.metadata)
+    ? info.metadata.find((entry) => entry?.name === key || entry?.tag === key)
+    : null;
+  if (item?.value !== undefined && item?.value !== null) return item.value;
+  return metadataValue(info?.extmetadata, key);
+}
+
+function parseOptionalCoordinate(value, min, max, reference = "") {
+  if (value === undefined || value === null || value === "") return null;
+  if (Array.isArray(value)) {
+    const parts = value.map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+      value = parts[0] + parts[1] / 60 + parts[2] / 3600;
+    } else if (parts.length === 1) {
+      value = parts[0];
+    }
+  }
+  const source = String(value).replace(/<[^>]*>/g, "").trim();
+  const values = source.match(/[+-]?\\d+(?:\\.\\d+)?/g) || [];
+  if (!values.length) return null;
+  let number = Number(values[0]);
+  if (values.length >= 2 && values.length <= 3
+    && /[°'′"″:]|\\b(?:deg|degree)\\b/i.test(source)) {
+    const degrees = Math.abs(Number(values[0]));
+    const minutes = Math.abs(Number(values[1]));
+    const seconds = values.length === 3 ? Math.abs(Number(values[2])) : 0;
+    number = degrees + minutes / 60 + seconds / 3600;
+    if (Number(values[0]) < 0) number *= -1;
+  }
+  const hemisphere = (String(reference) + " " + source).match(/[SW]/i)?.[0]?.toUpperCase();
+  if (hemisphere === "S" || hemisphere === "W") number = -Math.abs(number);
+  if (!Number.isFinite(number) || number < min || number > max) return null;
+  return number;
 }
 
 export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}) {
@@ -149,7 +180,7 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
       gsrnamespace: "6",
       gsrlimit: "8",
       prop: "imageinfo",
-      iiprop: "url|extmetadata",
+      iiprop: "url|extmetadata|metadata",
       iiurlwidth: "640",
       origin: "*"
     });
@@ -159,8 +190,10 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
         const info = page?.imageinfo?.[0];
         if (!info?.thumburl || !String(info.thumburl).startsWith("https://")) continue;
         const metadata = info.extmetadata || {};
-        const lat = parseOptionalCoordinate(metadataValue(metadata, "GPSLatitude"), -90, 90);
-        const lon = parseOptionalCoordinate(metadataValue(metadata, "GPSLongitude"), -180, 180);
+        const lat = parseOptionalCoordinate(readImageMetadata(info, "GPSLatitude"), -90, 90,
+          readImageMetadata(info, "GPSLatitudeRef"));
+        const lon = parseOptionalCoordinate(readImageMetadata(info, "GPSLongitude"), -180, 180,
+          readImageMetadata(info, "GPSLongitudeRef"));
         const item = {
           id: String(page.pageid),
           title: String(page.title || "Commons image"),
