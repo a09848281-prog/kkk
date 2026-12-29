@@ -1,9 +1,9 @@
 const MAX_ANALYSIS_EDGE = 1600;
-const OPEN_CV_SOURCES = [
-  "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js",
-  "https://unpkg.com/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js",
-  "https://docs.opencv.org/5.0.0/opencv.js"
+const OPEN_CV_MODULE_SOURCES = [
+  "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/+esm",
+  "https://esm.sh/@techstark/opencv-js@5.0.0-release.1?bundle"
 ];
+const OPEN_CV_CLASSIC_SOURCE = "https://docs.opencv.org/5.0.0/opencv.js";
 
 let openCvPromise;
 
@@ -107,98 +107,137 @@ function getCvCandidate(moduleObject) {
   return window.cv || globalThis.cv || moduleObject?.cv || moduleObject;
 }
 
-function loadOpenCvFromSource(source, onProgress) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timerId = 0;
-    let pollId = 0;
-    const previousModule = window.Module;
-    const moduleObject = previousModule && typeof previousModule === "object"
-      ? previousModule
-      : {};
-    const previousReady = moduleObject.onRuntimeInitialized;
-    const previousAbort = moduleObject.onAbort;
-    const script = document.createElement("script");
+async function unwrapOpenCvModule(moduleValue) {
+  let candidate = moduleValue?.default ?? moduleValue?.cv ?? moduleValue;
+  if (candidate && typeof candidate.then === "function") {
+    candidate = await withTimeout(candidate, 90000, "OpenCV WASMモジュールの初期化がタイムアウトしました。");
+  }
+  if (hasOrbApi(candidate)) return candidate;
 
-    const cleanup = (restoreModule) => {
-      window.clearTimeout(timerId);
-      window.clearInterval(pollId);
-      script.onerror = null;
-      script.onload = null;
-      if (restoreModule && window.Module === moduleObject) {
-        if (previousModule === undefined) delete window.Module;
-        else window.Module = previousModule;
-      }
-      if (restoreModule) script.remove();
-    };
+  const nested = candidate?.default ?? candidate?.cv;
+  if (hasOrbApi(nested)) return nested;
 
-    const finish = (error, cv) => {
-      if (settled) return;
-      settled = true;
-      cleanup(!!error);
-      if (error) reject(error);
-      else resolve(cv);
-    };
+  if (candidate && typeof candidate.onRuntimeInitialized === "function") {
+    await withTimeout(new Promise((resolve) => {
+      const prior = candidate.onRuntimeInitialized;
+      candidate.onRuntimeInitialized = function (...args) {
+        try { prior.apply(this, args); } catch { /* do not interrupt initialization */ }
+        resolve();
+      };
+    }), 90000, "OpenCV WASMランタイムの起動がタイムアウトしました。");
+    if (hasOrbApi(candidate)) return candidate;
+  }
 
-    const tryReady = () => {
-      const candidate = getCvCandidate(moduleObject);
-      if (hasOrbApi(candidate)) finish(null, candidate);
-      else if (candidate && typeof candidate.then === "function") {
-        candidate.then((resolved) => {
-          if (hasOrbApi(resolved)) finish(null, resolved);
-        }).catch((error) => finish(error));
-      }
-    };
+  throw new Error("OpenCVモジュールは読み込めましたが、Mat / ORB API が見つかりません。");
+}
 
-    moduleObject.onRuntimeInitialized = function (...args) {
-      try { previousReady?.apply(this, args); } catch { /* preserve application readiness */ }
-      tryReady();
-      onProgress("OpenCV.jsのWASM初期化通知を受信しました。");
-    };
-    moduleObject.onAbort = function (reason) {
-      try { previousAbort?.call(this, reason); } catch { /* ignore previous callback errors */ }
-      finish(new Error("OpenCV WASMが中断されました: " + String(reason || "unknown")));
-    };
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+    })
+  ]).finally(() => window.clearTimeout(timer));
+}
 
-    window.Module = moduleObject;
-    script.async = false;
-    script.type = "text/javascript";
-    script.src = source;
-    script.onload = () => {
-      onProgress("OpenCV.jsスクリプト取得完了。WASMの起動を待っています…");
-      tryReady();
-    };
-    script.onerror = () => finish(new Error("OpenCVスクリプトの取得に失敗しました: " + new URL(source).host));
+async function loadOpenCvModuleSource(source, onProgress) {
+  onProgress("OpenCV ES module取得中: " + new URL(source).host);
+  const imported = await import(source);
+  const cv = await unwrapOpenCvModule(imported);
+  onProgress("OpenCV ES moduleのWASM初期化完了");
+  return cv;
+}
 
-    timerId = window.setTimeout(() => {
-      finish(new Error("OpenCV WASM初期化が90秒でタイムアウトしました: " + new URL(source).host));
-    }, 90000);
+async function loadOpenCvClassicSource(source, onProgress) {
+  onProgress("OpenCV classic build取得中: " + new URL(source).host);
+  let resolveReady;
+  let rejectReady;
+  const ready = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
 
-    pollId = window.setInterval(tryReady, 150);
-    onProgress("OpenCV.js取得中: " + new URL(source).host);
+  const priorModule = window.Module;
+  const moduleObject = priorModule && typeof priorModule === "object" ? priorModule : {};
+  const previousReady = moduleObject.onRuntimeInitialized;
+  const previousAbort = moduleObject.onAbort;
+  let settled = false;
+  const finish = (error, value) => {
+    if (settled) return;
+    settled = true;
+    if (error) rejectReady(error);
+    else resolveReady(value);
+  };
+
+  moduleObject.onRuntimeInitialized = function (...args) {
+    try { previousReady?.apply(this, args); } catch { /* ignore previous callback error */ }
+    const candidate = getCvCandidate(moduleObject);
+    if (hasOrbApi(candidate)) finish(null, candidate);
+    else if (candidate && typeof candidate.then === "function") {
+      candidate.then((cv) => finish(null, cv)).catch((error) => finish(error));
+    }
+    onProgress("OpenCV WASMランタイム初期化通知を受信しました。");
+  };
+  moduleObject.onAbort = function (reason) {
+    try { previousAbort?.call(this, reason); } catch { /* ignore previous callback error */ }
+    finish(new Error("OpenCV WASMが中断されました: " + String(reason || "unknown")));
+  };
+  window.Module = moduleObject;
+
+  const script = document.createElement("script");
+  script.async = false;
+  script.src = source;
+  const loaded = new Promise((resolve, reject) => {
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("OpenCV classic buildの取得に失敗しました。"));
     document.head.append(script);
   });
+
+  try {
+    await withTimeout(loaded, 60000, "OpenCV classic buildのダウンロードがタイムアウトしました。");
+    const globalCandidate = getCvCandidate(moduleObject);
+    if (hasOrbApi(globalCandidate)) return globalCandidate;
+    if (globalCandidate && typeof globalCandidate.then === "function") {
+      return await withTimeout(globalCandidate, 90000, "OpenCV WASMの起動がタイムアウトしました。");
+    }
+    const resolved = await withTimeout(ready, 90000, "OpenCV WASM初期化通知を受信できませんでした。");
+    if (!hasOrbApi(resolved)) throw new Error("OpenCV classic buildからORB APIを取得できません。");
+    return resolved;
+  } finally {
+    script.onload = null;
+    script.onerror = null;
+    if (window.Module === moduleObject) {
+      if (priorModule === undefined) delete window.Module;
+      else window.Module = priorModule;
+    }
+    // Do not remove an initialized script: its runtime owns global WASM symbols.
+    if (!settled && document.head.contains(script)) script.remove();
+  }
 }
 
 async function loadOpenCV(onProgress = () => {}) {
-  const current = getCvCandidate(window.Module);
+  const current = window.cv || globalThis.cv;
   if (hasOrbApi(current)) return current;
   if (openCvPromise) return openCvPromise;
 
   openCvPromise = (async () => {
     const failures = [];
-    for (const source of OPEN_CV_SOURCES) {
+    for (const source of OPEN_CV_MODULE_SOURCES) {
       try {
-        const cv = await loadOpenCvFromSource(source, onProgress);
-        if (!hasOrbApi(cv)) throw new Error("OpenCVが起動しましたがORB APIが見つかりません。");
-        onProgress("OpenCV.js / WASM / ORB の初期化完了");
-        return cv;
+        return await loadOpenCvModuleSource(source, onProgress);
       } catch (error) {
-        failures.push(error?.message || String(error));
-        onProgress("この配信元を利用できません。次を試します…");
+        failures.push(source + ": " + (error?.message || String(error)));
       }
     }
-    throw new Error("OpenCV.jsを3つの配信元から読み込めませんでした。詳細: " + failures.join(" | "));
+
+    try {
+      return await loadOpenCvClassicSource(OPEN_CV_CLASSIC_SOURCE, onProgress);
+    } catch (error) {
+      failures.push(OPEN_CV_CLASSIC_SOURCE + ": " + (error?.message || String(error)));
+    }
+
+    throw new Error("OpenCV.jsを3方式で試しましたが初期化できませんでした。 " + failures.join(" | "));
   })().catch((error) => {
     openCvPromise = null;
     throw error;
