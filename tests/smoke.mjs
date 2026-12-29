@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+
+const html = readFileSync("index.html", "utf8");
+const app = readFileSync("src/app.js", "utf8");
+const wasm = readFileSync("src/wasm-engine.js", "utf8");
+const ai = readFileSync("src/landmark-engine.js", "utf8");
+const landmarks = JSON.parse(readFileSync("data/landmarks.json", "utf8"));
+
+assert.match(html, /src\/app\.js/);
+assert.match(html, /styles\.css/);
+assert.ok(existsSync("assets/favicon.svg"));
+assert.ok(existsSync(".github/workflows/pages.yml"));
+assert.ok(landmarks.length >= 5);
+assert.equal(new Set(landmarks.map((item) => item.id)).size, landmarks.length);
+
+for (const item of landmarks) {
+  assert.ok(typeof item.name === "string" && item.name.length > 0);
+  assert.ok(Number.isFinite(item.lat) && item.lat >= -90 && item.lat <= 90);
+  assert.ok(Number.isFinite(item.lon) && item.lon >= -180 && item.lon <= 180);
+  assert.ok(typeof item.query === "string" && item.query.length > 0);
+}
+
+assert.match(ai, /device:\s*"wasm"/);
+assert.match(ai, /dtype:\s*"q8"/);
+assert.match(wasm, /ORB_create/);
+assert.match(wasm, /inspectExif/);
+assert.match(app, /image\/jpeg/);
+assert.doesNotMatch([app, wasm, ai].join("\n"), /navigator\.gpu|requestAdapter\s*\(/i);
+
+console.log("NOVA GEO smoke tests passed:", landmarks.length, "public landmark records.");
