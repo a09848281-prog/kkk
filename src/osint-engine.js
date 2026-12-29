@@ -616,7 +616,7 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     geoRank: index + 1,
     fusedRank: index + 1,
     geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank,
-    evidenceStrength: candidate.evidence.ocrMapNameMatches || candidate.evidence.geotaggedVisualMatches
+    evidenceStrength: candidate.evidence.ocrMapNameMatches || candidate.evidence.geotaggedVisualMatches || candidate.evidence.streetVisualMatches
       ? "追加根拠あり" : "GeoCLIP順位のみ"
   }));
 }
