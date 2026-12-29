@@ -68,9 +68,81 @@ export function extractOcrSearchPhrases(text, limit = 6) {
   return phrases.slice(0, Math.max(1, Math.min(10, limit)));
 }
 
+export function measureImageTextSignal(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return { usable: false, reason: "画像なし", standardDeviation: 0, edgeDensity: 0 };
+  const sample = document.createElement("canvas");
+  sample.width = 96;
+  sample.height = 96;
+  const context = sample.getContext("2d", { willReadFrequently: true });
+  if (!context) return { usable: true, reason: "Canvas検査不可", standardDeviation: 0, edgeDensity: 1 };
+  context.drawImage(canvas, 0, 0, 96, 96);
+  const pixels = context.getImageData(0, 0, 96, 96).data;
+  const gray = new Uint8Array(96 * 96);
+  let sum = 0;
+  for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
+    const y = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
+    gray[p] = y;
+    sum += y;
+  }
+  const mean = sum / gray.length;
+  let variance = 0, edges = 0, samples = 0;
+  for (let y = 1; y < 95; y++) {
+    for (let x = 1; x < 95; x++) {
+      const index = y * 96 + x;
+      const deltaX = Math.abs(gray[index + 1] - gray[index - 1]);
+      const deltaY = Math.abs(gray[index + 96] - gray[index - 96]);
+      if (deltaX + deltaY > 54) edges++;
+      samples++;
+    }
+  }
+  for (const value of gray) variance += (value - mean) ** 2;
+  const standardDeviation = Math.sqrt(variance / gray.length);
+  const edgeDensity = edges / Math.max(1, samples);
+  return {
+    usable: standardDeviation >= 7.5 && edgeDensity >= 0.008,
+    reason: standardDeviation < 7.5 && edgeDensity < 0.008 ? "ほぼ単色・低情報画像" : "画像情報あり",
+    standardDeviation: Number(standardDeviation.toFixed(2)),
+    edgeDensity: Number(edgeDensity.toFixed(4))
+  };
+}
+
+function cleanOcrToken(value) {
+  return String(value || "").normalize("NFKC")
+    .replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "")
+    .replace(/[\\u0000-\\u001f]/g, "")
+    .trim();
+}
+
+export function filterOcrWords(words, minimumConfidence = 65) {
+  const accepted = [];
+  const seen = new Set();
+  for (const word of Array.isArray(words) ? words : []) {
+    const text = cleanOcrToken(word?.text);
+    const confidence = Number(word?.confidence);
+    if (!text || !Number.isFinite(confidence) || confidence < minimumConfidence) continue;
+    if (/^(.)\\1{3,}$/u.test(text) || /^[\\p{P}\\p{S}\\d]+$/u.test(text)) continue;
+    const japanese = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]/u.test(text);
+    if (japanese ? [...text].length < 2 : text.length < 3) continue;
+    const key = text.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    accepted.push({ text, confidence: Math.round(confidence) });
+  }
+  return accepted;
+}
+
 export async function recognizeSceneText(canvas, onProgress = () => {}) {
   if (!canvas || !canvas.width || !canvas.height) throw new Error("OCR対象の画像がありません。");
-  onProgress({ status: "ocr", message: "日本語・英語の看板や文字を端末内で読み取り中…" });
+  const signal = measureImageTextSignal(canvas);
+  if (!signal.usable) {
+    onProgress({ status: "ocr-empty", message: "画像に文字を読み取れる輪郭がほとんどないため、誤読防止でOCRを省略しました。" });
+    return {
+      text: "", confidence: null, phrases: [], words: [],
+      rejectedWordCount: 0, skipped: true, signal
+    };
+  }
+
+  onProgress({ status: "ocr", message: "高信頼度の日本語・英語文字だけを抽出中…" });
   const createWorker = await loadTesseract();
   let worker;
   try {
@@ -86,18 +158,34 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
         });
       }
     }), 240000, "日本語・英語OCRモデルの準備が4分でタイムアウトしました。");
+
+    await worker.setParameters?.({
+      tessedit_pageseg_mode: "11",
+      preserve_interword_spaces: "1"
+    });
+
     const result = await withTimeout(worker.recognize(canvas), 180000,
       "画像内文字の認識が3分でタイムアウトしました。");
     const data = result?.data || {};
-    const text = String(data.text || "").trim();
+    const rawWords = Array.isArray(data.words) ? data.words : [];
+    const accepted = filterOcrWords(rawWords, 65);
+    const meanConfidence = accepted.length
+      ? accepted.reduce((total, word) => total + word.confidence, 0) / accepted.length
+      : null;
+    const text = meanConfidence !== null && meanConfidence >= 65
+      ? accepted.map((word) => word.text).join(" ").trim()
+      : "";
+    const phrases = text ? extractOcrSearchPhrases(text, 5) : [];
+
     return {
       text,
-      confidence: Number.isFinite(data.confidence) ? data.confidence : null,
-      phrases: extractOcrSearchPhrases(text),
-      words: Array.isArray(data.words) ? data.words.slice(0, 100).map((word) => ({
-        text: String(word.text || "").trim(),
-        confidence: Number.isFinite(word.confidence) ? word.confidence : null
-      })).filter((word) => word.text) : []
+      confidence: meanConfidence === null ? null : Number(meanConfidence.toFixed(1)),
+      engineConfidence: Number.isFinite(data.confidence) ? data.confidence : null,
+      phrases,
+      words: accepted.slice(0, 100),
+      rejectedWordCount: Math.max(0, rawWords.length - accepted.length),
+      skipped: false,
+      signal
     };
   } finally {
     try { await worker?.terminate?.(); } catch { /* worker shutdown is best-effort */ }
@@ -471,7 +559,13 @@ export function parseKartaViewPhotos(payload, candidate, limit = 8) {
       || latitude < 20 || latitude > 45.8 || longitude < 122 || longitude > 154.5) continue;
 
     const visibility = String(photo.visibility || "").toLowerCase();
-    if (visibility && !["public", "visible", "active"].includes(visibility)) continue;
+    const status = String(photo.status || "").toLowerCase();
+    const processing = String(photo.autoImgProcessingStatus || "").toLowerCase();
+    const processingResult = String(photo.autoImgProcessingResult || "").toLowerCase();
+    if (visibility && visibility !== "public") continue;
+    if (status && !["active", "available"].includes(status)) continue;
+    if (processing && processing !== "finished") continue;
+    if (processingResult === "blurred") continue;
 
     const imageUrl = toHttpsImageUrl(photo.fileurlProc || photo.fileurl || photo.fileUrl
       || photo.fileurlTh || photo.fileurlLTh || photo.thumbnailUrl);
