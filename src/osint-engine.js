@@ -1,0 +1,422 @@
+import { makeFastBriefFallback } from "./wasm-engine.js";
+
+const TESSERACT_URLS = [
+  "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
+  "https://esm.sh/tesseract.js@6.0.1?bundle"
+];
+const TESSERACT_WORKER = "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js";
+const TESSERACT_CORE = "https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0";
+const TESSERACT_LANG = "https://tessdata.projectnaptha.com/4.0.0";
+const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
+const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
+];
+let tesseractModulePromise;
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function loadTesseract() {
+  if (tesseractModulePromise) return tesseractModulePromise;
+  tesseractModulePromise = (async () => {
+    const errors = [];
+    for (const url of TESSERACT_URLS) {
+      try {
+        const module = await withTimeout(import(url), 30000, "OCRライブラリ取得が30秒でタイムアウトしました。");
+        const createWorker = module.createWorker || module.default?.createWorker;
+        if (typeof createWorker !== "function") throw new Error("createWorker APIがありません。");
+        return createWorker;
+      } catch (error) {
+        errors.push(new URL(url).host + ": " + (error?.message || String(error)));
+      }
+    }
+    throw new Error("OCRエンジンを取得できません: " + errors.join(" / "));
+  })().catch((error) => {
+    tesseractModulePromise = null;
+    throw error;
+  });
+  return tesseractModulePromise;
+}
+
+export function extractOcrSearchPhrases(text, limit = 6) {
+  const clean = String(text || "").normalize("NFKC")
+    .replace(/[\u0000-\u001f]/g, " ")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/\b\d{4,}\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const phrases = [];
+  for (const line of String(text || "").split(/[\r\n]+/)) {
+    const value = line.normalize("NFKC").replace(/\s+/g, " ").trim();
+    if (value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
+  }
+  const tokens = clean.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
+  for (const token of tokens) {
+    if (!phrases.some((phrase) => phrase.includes(token))) phrases.push(token);
+  }
+  return phrases.slice(0, Math.max(1, Math.min(10, limit)));
+}
+
+export async function recognizeSceneText(canvas, onProgress = () => {}) {
+  if (!canvas || !canvas.width || !canvas.height) throw new Error("OCR対象の画像がありません。");
+  onProgress({ status: "ocr", message: "日本語・英語の看板や文字を端末内で読み取り中…" });
+  const createWorker = await loadTesseract();
+  let worker;
+  try {
+    worker = await withTimeout(createWorker("eng+jpn", 1, {
+      workerPath: TESSERACT_WORKER,
+      corePath: TESSERACT_CORE,
+      langPath: TESSERACT_LANG,
+      logger: (info) => {
+        if (info?.status) onProgress({
+          status: "ocr-progress",
+          message: "OCR: " + info.status,
+          progress: Number.isFinite(info.progress) ? info.progress * 100 : null
+        });
+      }
+    }), 240000, "日本語・英語OCRモデルの準備が4分でタイムアウトしました。");
+    const result = await withTimeout(worker.recognize(canvas), 180000,
+      "画像内文字の認識が3分でタイムアウトしました。");
+    const data = result?.data || {};
+    const text = String(data.text || "").trim();
+    return {
+      text,
+      confidence: Number.isFinite(data.confidence) ? data.confidence : null,
+      phrases: extractOcrSearchPhrases(text),
+      words: Array.isArray(data.words) ? data.words.slice(0, 100).map((word) => ({
+        text: String(word.text || "").trim(),
+        confidence: Number.isFinite(word.confidence) ? word.confidence : null
+      })).filter((word) => word.text) : []
+    };
+  } finally {
+    try { await worker?.terminate?.(); } catch { /* worker shutdown is best-effort */ }
+  }
+}
+
+async function fetchJson(url, timeoutMs = 25000) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetch(url, {
+      mode: "cors",
+      signal: controller?.signal,
+      headers: { Accept: "application/json" }
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return await response.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function metadataValue(metadata, key) {
+  const value = metadata?.[key]?.value;
+  return value === undefined || value === null ? "" : String(value).replace(/<[^>]*>/g, "").trim();
+}
+
+function parseOptionalCoordinate(value, min, max) {
+  const number = Number(String(value).replace(/[^0-9.+-]/g, ""));
+  return Number.isFinite(number) && number >= min && number <= max ? number : null;
+}
+
+export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}) {
+  const phrases = extractOcrSearchPhrases(ocrText, 5);
+  for (const item of geoCandidates.slice(0, 4)) {
+    if (item?.name && !/^座標候補/.test(item.name) && !phrases.includes(item.name)) phrases.push(item.name);
+  }
+  const queries = [...new Set(phrases)].slice(0, 3);
+  if (!queries.length) return [];
+  const pages = new Map();
+  const failures = [];
+  for (const query of queries) {
+    onProgress({ status: "commons", message: "Wikimedia Commonsで文字・名所名に一致する公開画像を検索中: " + query });
+    const params = new URLSearchParams({
+      action: "query",
+      format: "json",
+      generator: "search",
+      gsrsearch: query,
+      gsrnamespace: "6",
+      gsrlimit: "8",
+      prop: "imageinfo",
+      iiprop: "url|extmetadata",
+      iiurlwidth: "640",
+      origin: "*"
+    });
+    try {
+      const data = await fetchJson(COMMONS_API + "?" + params.toString(), 30000);
+      for (const page of Object.values(data?.query?.pages || {})) {
+        const info = page?.imageinfo?.[0];
+        if (!info?.thumburl || !String(info.thumburl).startsWith("https://")) continue;
+        const metadata = info.extmetadata || {};
+        const lat = parseOptionalCoordinate(metadataValue(metadata, "GPSLatitude"), -90, 90);
+        const lon = parseOptionalCoordinate(metadataValue(metadata, "GPSLongitude"), -180, 180);
+        const item = {
+          id: String(page.pageid),
+          title: String(page.title || "Commons image"),
+          pageUrl: "https://commons.wikimedia.org/wiki/" + encodeURIComponent(String(page.title || "").replace(/ /g, "_")),
+          thumbUrl: info.thumburl,
+          description: metadataValue(metadata, "ImageDescription").slice(0, 240),
+          artist: metadataValue(metadata, "Artist").slice(0, 140),
+          license: metadataValue(metadata, "LicenseShortName").slice(0, 60),
+          latitude: lat,
+          longitude: lon,
+          query
+        };
+        pages.set(item.id, item);
+      }
+    } catch (error) {
+      failures.push(query + ": " + (error?.message || String(error)));
+    }
+  }
+  const results = [...pages.values()].slice(0, 12);
+  if (!results.length && failures.length) {
+    onProgress({ status: "commons-warning", message: "Commons検索を利用できませんでした: " + failures.join(" / ") });
+  }
+  return results;
+}
+
+function hammingDistance(a, offsetA, b, offsetB, length) {
+  let distance = 0;
+  for (let i = 0; i < length; i++) {
+    let value = a[offsetA + i] ^ b[offsetB + i];
+    value = value - ((value >>> 1) & 0x55);
+    value = (value & 0x33) + ((value >>> 2) & 0x33);
+    distance += (value + (value >>> 4)) & 0x0f;
+  }
+  return distance;
+}
+
+export function matchBinaryDescriptors(query, reference) {
+  const a = query?.descriptors;
+  const b = reference?.descriptors;
+  const rowsA = Number(query?.descriptorRows) || 0;
+  const rowsB = Number(reference?.descriptorRows) || 0;
+  const columns = Math.min(Number(query?.descriptorColumns) || 0, Number(reference?.descriptorColumns) || 0);
+  if (!a?.length || !b?.length || rowsA < 2 || rowsB < 2 || columns !== 32) {
+    return { matches: 0, similarity: 0 };
+  }
+  let good = 0;
+  const maxDistance = 82;
+  for (let i = 0; i < rowsA; i++) {
+    const offsetA = i * columns;
+    let best = 257, second = 257;
+    for (let j = 0; j < rowsB; j++) {
+      const distance = hammingDistance(a, offsetA, b, j * columns, columns);
+      if (distance < best) {
+        second = best;
+        best = distance;
+      } else if (distance < second) {
+        second = distance;
+      }
+    }
+    if (best <= maxDistance && best < second * 0.78) good++;
+  }
+  return {
+    matches: good,
+    similarity: Number((good / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2))
+  };
+}
+
+async function canvasFromRemoteImage(url) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+  try {
+    const response = await fetch(url, { mode: "cors", signal: controller?.signal });
+    if (!response.ok) throw new Error("画像HTTP " + response.status);
+    const blob = await response.blob();
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("比較用Canvasを初期化できません。");
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally {
+      bitmap.close?.();
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function rankCommonsVisualMatches(queryCanvas, references, onProgress = () => {}) {
+  if (!queryCanvas || !Array.isArray(references) || !references.length) return references || [];
+  onProgress({ status: "visual-search", message: "FAST + BRIEFで公開参照画像との視覚的な一致を比較中…" });
+  const query = makeFastBriefFallback(queryCanvas, 280);
+  const ranked = [];
+  for (let index = 0; index < references.length; index++) {
+    const item = references[index];
+    try {
+      const canvas = await canvasFromRemoteImage(item.thumbUrl);
+      const reference = makeFastBriefFallback(canvas, 280);
+      const score = matchBinaryDescriptors(query, reference);
+      ranked.push({ ...item, visualMatches: score.matches, visualSimilarity: score.similarity });
+    } catch (error) {
+      ranked.push({ ...item, visualMatches: null, visualSimilarity: null,
+        visualError: error?.message || String(error) });
+    }
+    onProgress({
+      status: "visual-search-progress",
+      message: "参照画像の特徴点を照合中… " + (index + 1) + " / " + references.length
+    });
+  }
+  return ranked.sort((a, b) => (b.visualMatches ?? -1) - (a.visualMatches ?? -1));
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371.0088 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+}
+
+function normalizeText(value) {
+  return String(value || "").normalize("NFKC").toLocaleLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+export function summarizeOsmFeatures(elements, candidate, ocrText = "") {
+  const words = extractOcrSearchPhrases(ocrText, 12).map(normalizeText).filter((word) => word.length >= 2);
+  const seen = new Set();
+  const nearby = [];
+  for (const element of elements || []) {
+    const key = element.type + "/" + element.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const tags = element.tags || {};
+    const lat = Number(element.lat ?? element.center?.lat);
+    const lon = Number(element.lon ?? element.center?.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const distanceKm = haversineKm(candidate.lat, candidate.lon, lat, lon);
+    if (distanceKm > 0.75) continue;
+    const name = String(tags.name || tags["name:ja"] || tags.brand || tags.operator || "").trim();
+    const searchable = normalizeText([name, tags["name:en"], tags["addr:place"], tags["addr:city"]].join(" "));
+    const matches = words.filter((word) => searchable.includes(word)).slice(0, 4);
+    const kind = tags.highway ? "道路"
+      : tags.building ? "建物"
+      : tags.waterway || tags.natural === "water" || tags.landuse === "reservoir" ? "水辺"
+      : tags.natural === "peak" || tags.natural === "ridge" || tags.natural === "saddle" ? "山・地形"
+      : tags.tourism || tags.historic ? "名所"
+      : tags.amenity ? "施設"
+      : tags.natural ? "自然地形"
+      : "地図要素";
+    nearby.push({
+      id: key, name: name || kind, kind,
+      distanceKm,
+      matches,
+      tags: {
+        highway: tags.highway || "",
+        building: tags.building || "",
+        natural: tags.natural || "",
+        waterway: tags.waterway || "",
+        tourism: tags.tourism || "",
+        historic: tags.historic || ""
+      }
+    });
+  }
+  nearby.sort((a, b) => (b.matches.length - a.matches.length) || (a.distanceKm - b.distanceKm));
+  const count = (kind) => nearby.filter((item) => item.kind === kind).length;
+  return {
+    total: nearby.length,
+    roads: count("道路"),
+    buildings: count("建物"),
+    water: count("水辺"),
+    terrain: nearby.filter((item) => item.kind === "山・地形" || item.kind === "自然地形").length,
+    landmarks: count("名所") + count("施設"),
+    textMatches: nearby.filter((item) => item.matches.length).slice(0, 8),
+    nearest: nearby.slice(0, 12)
+  };
+}
+
+export async function inspectCandidateMaps(candidates, ocrText = "", onProgress = () => {}) {
+  const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon)).slice(0, 3);
+  if (!points.length) return [];
+  const clauses = [];
+  for (const point of points) {
+    const lat = point.lat.toFixed(5), lon = point.lon.toFixed(5);
+    clauses.push(
+      `nwr(around:750,${lat},${lon})["name"];`,
+      `nwr(around:750,${lat},${lon})["highway"];`,
+      `nwr(around:750,${lat},${lon})["building"];`,
+      `nwr(around:750,${lat},${lon})["natural"];`,
+      `nwr(around:750,${lat},${lon})["waterway"];`,
+      `nwr(around:750,${lat},${lon})["tourism"];`,
+      `nwr(around:750,${lat},${lon})["historic"];`
+    );
+  }
+  const query = "[out:json][timeout:25];(" + clauses.join("") + ");out center tags 500;";
+  const failures = [];
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      onProgress({ status: "osm", message: "OpenStreetMapで候補周辺の道路・建物・水辺・地形を照合中…" });
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 35000) : null;
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
+          body: "data=" + encodeURIComponent(query),
+          signal: controller?.signal
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (!response.ok) throw new Error("Overpass HTTP " + response.status);
+      const data = await response.json();
+      const elements = Array.isArray(data?.elements) ? data.elements : [];
+      return points.map((candidate, index) => ({
+        candidateId: candidate.id,
+        rank: index + 1,
+        center: { lat: candidate.lat, lon: candidate.lon },
+        ...summarizeOsmFeatures(elements, candidate, ocrText)
+      }));
+    } catch (error) {
+      failures.push(new URL(endpoint).host + ": " + (error?.message || String(error)));
+    }
+  }
+  onProgress({ status: "osm-warning", message: "地図照合APIを利用できません: " + failures.join(" / ") });
+  return points.map((candidate, index) => ({
+    candidateId: candidate.id, rank: index + 1, total: 0, roads: 0,
+    buildings: 0, water: 0, terrain: 0, landmarks: 0, textMatches: [], nearest: [],
+    warning: failures.join(" / ")
+  }));
+}
+
+export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}) {
+  const result = {
+    ocr: { text: "", confidence: null, phrases: [] },
+    commons: [],
+    osm: [],
+    warnings: []
+  };
+  try {
+    result.ocr = await recognizeSceneText(canvas, onProgress);
+  } catch (error) {
+    result.warnings.push("OCR: " + (error?.message || String(error)));
+    onProgress({ status: "ocr-warning", message: "OCRは利用できませんでした: " + (error?.message || String(error)) });
+  }
+  try {
+    const found = await searchCommonsImages(result.ocr.text, candidates, onProgress);
+    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 8), onProgress);
+  } catch (error) {
+    result.warnings.push("画像検索: " + (error?.message || String(error)));
+  }
+  try {
+    result.osm = await inspectCandidateMaps(candidates, result.ocr.text, onProgress);
+  } catch (error) {
+    result.warnings.push("地図照合: " + (error?.message || String(error)));
+  }
+  return result;
+}
