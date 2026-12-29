@@ -115,7 +115,7 @@
         <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
         <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
       </div>
-      <p class="evidence-intro">日本国内のAI候補に対してOCRは画像の輪郭を事前検査し、信頼度65/100未満の文字を検索に使いません。Wikimedia Commons、KartaView道路画像（ORB相互一致＋GeoCLIP画像埋め込み）、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
+      <p class="evidence-intro">日本国内のAI候補に対してOCRは画像の輪郭を事前検査し、元画像とコントラスト補正版の両方で一致し、信頼度75/100以上の文字だけを検索に使います。Wikimedia Commons、KartaView道路画像（ORB相互一致＋GeoCLIP＋DINOv2画像埋め込み）、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
       <div class="evidence-grid">
         <article class="evidence-box">
           <b>① OCRで読み取った文字</b>
