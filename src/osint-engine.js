@@ -47,21 +47,21 @@ async function loadTesseract() {
 export function extractOcrSearchPhrases(text, limit = 6) {
   const safeLines = [];
   const phrases = [];
-  for (const line of String(text || "").split(/[\\r\\n]+/)) {
-    const value = line.normalize("NFKC").replace(/\\s+/g, " ").trim();
-    const contactLike = /(?:\\b(?:tel|phone|fax|email|e-mail|postal|address)\\b|電話|住所|郵便|メール|〒|@)/i.test(value);
-    const containsPhoneOrPostcode = /(?:\\+?\\d[\\d\\s().-]{7,}\\d|\\b\\d{3}[- ]?\\d{4}\\b)/.test(value);
+  for (const line of String(text || "").split(/[\r\n]+/)) {
+    const value = line.normalize("NFKC").replace(/\s+/g, " ").trim();
+    const contactLike = /(?:\b(?:tel|phone|fax|email|e-mail|postal|address)\b|電話|住所|郵便|メール|〒|@)/i.test(value);
+    const containsPhoneOrPostcode = /(?:\+?\d[\d\s().-]{7,}\d|\b\d{3}[- ]?\d{4}\b)/.test(value);
     if (contactLike || containsPhoneOrPostcode) continue;
     if (value) safeLines.push(value);
     if (value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
   }
   const clean = safeLines.join(" ").normalize("NFKC")
-    .replace(/[\\u0000-\\u001f]/g, " ")
-    .replace(/https?:\\/\\/\\S+/gi, " ")
-    .replace(/\\b\\d{4,}\\b/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[\u0000-\u001f]/g, " ")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/\b\d{4,}\b/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
-  const tokens = clean.match(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
+  const tokens = clean.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
   for (const token of tokens) {
     if (!phrases.some((phrase) => phrase.includes(token))) phrases.push(token);
   }
