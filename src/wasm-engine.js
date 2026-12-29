@@ -127,7 +127,6 @@ async function loadOpenCvFromSource(source) {
   await new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.async = true;
-    script.crossOrigin = "anonymous";
     script.referrerPolicy = "no-referrer";
     script.src = source;
     script.onload = resolve;
