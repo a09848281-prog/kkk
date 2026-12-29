@@ -11,7 +11,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 3. **Japan land filtering** — Load the simplified 47-prefecture GeoJSON geometry in `data/japan-land.json`. Candidate GPS gallery coordinates are filtered using point-in-polygon checks, including polygon holes. Coordinates outside the Japanese land polygons are excluded.
 4. **Three-stage search** — Score the Japan-only subset of GeoCLIP's 100,000-point coordinate gallery, then refine around spatially separated top results. The second pass uses approximately 1.5 km grid spacing; the final pass uses approximately 0.4 km spacing. Grid points are kept only when they fall inside the Japan land geometry.
 5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. KartaView photos near the top three candidate points are compared with the input using FAST + oriented BRIEF descriptors.
-6. **Evidence fusion** — GeoCLIP ranking is kept as the baseline. A candidate is re-ranked only when corroborating OCR/map-name matches or GPS-tagged visual reference matches exist.
+6. **Evidence fusion** — GeoCLIP ranking is kept as the baseline. A candidate is re-ranked only when corroborating OCR/map-name matches, GPS-tagged visual references, or sufficiently strong KartaView visual descriptor matches exist.
 
 ## Image decoding and ORB
 
