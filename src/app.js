@@ -534,8 +534,12 @@ function renderSceneEvidence(evidence) {
         matchParts.push("ORB特徴点一致 " + item.visualMatches + "件");
       }
       if (Number.isFinite(item.geoclipImageSimilarity)) {
-        matchParts.push("GeoCLIP画像cosine " + item.geoclipImageSimilarity.toFixed(3) + "（確率ではありません）");
+        matchParts.push("GeoCLIP cosine " + item.geoclipImageSimilarity.toFixed(3));
       }
+      if (Number.isFinite(item.dinoImageSimilarity)) {
+        matchParts.push("DINOv2 cosine " + item.dinoImageSimilarity.toFixed(3));
+      }
+      if (matchParts.length) matchParts.push("類似度は確率ではありません");
       if (matchParts.length) {
         match.textContent = matchParts.join(" · ");
       } else {
@@ -728,7 +732,7 @@ async function compareLandmarks() {
     const streetCount = evidence.streetView?.length || 0;
     const streetMatches = evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches >= 4 && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84).length || 0;
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
-      "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
+      "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP＋DINOv2一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
         + "件 · 候補は推定値です。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
