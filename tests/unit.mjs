@@ -69,6 +69,17 @@ check("non-finite values are rejected", () => {
 check("empty tensor is rejected", () => {
   assert.throws(() => embeddingFromTensor({ data: new Float32Array(0), dims: [1, 0] }), /返されません/);
 });
+await checkAsync("image feature extractor receives a Blob directly", async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+  let received;
+  await extractImageVector(async (input, options) => {
+    received = input;
+    assert.equal(options.pool, true);
+    return { data: new Float32Array([1, 0]), dims: [1, 2] };
+  }, file);
+  assert.equal(received, file);
+  assert.ok(received instanceof Blob);
+});
 await checkAsync("image feature extractor uses the supported pool option", async () => {
   let receivedOptions;
   const vector = await extractImageVector(async (_input, options) => {

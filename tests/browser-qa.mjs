@@ -113,7 +113,7 @@ try {
 
   await page.goto("http://127.0.0.1:" + port + "/", { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.waitForSelector("#fileInput", { timeout: 15000 });
-  assert.equal(await page.locator("#runtimeStatus").innerText(), "端末内処理 · WASM CPU");
+  assert.match(await page.locator("#runtimeStatus").innerText(), /WebGPU \/ WASM/);
 
   const png = makeNoisePng();
   await page.locator("#fileInput").setInputFiles({
@@ -131,7 +131,7 @@ try {
   await page.waitForFunction(() => {
     const status = document.querySelector("#opencvStatus")?.textContent || "";
     return /点/.test(status) || /エラー/.test(status);
-  }, null, { timeout: 240000 });
+  }, null, { timeout: 300000 });
   const orbStatus = await page.locator("#opencvStatus").innerText();
   assert.match(orbStatus, /点/, "ORB/OpenCV fallback must return a feature count");
 
@@ -139,12 +139,12 @@ try {
   await page.waitForFunction(() => {
     const status = document.querySelector("#dinoStatus")?.textContent || "";
     return status === "準備完了" || status === "取得エラー";
-  }, null, { timeout: 420000 });
+  }, null, { timeout: 600000 });
   const aiStatus = await page.locator("#dinoStatus").innerText();
   assert.equal(aiStatus, "準備完了", "DINOv2 WASM model should initialize successfully");
 
   const inference = await page.evaluate(async () => {
-    const engine = await import("/src/landmark-engine.js?v=0.3.0");
+    const engine = await import("/src/landmark-engine.js?v=0.4.0");
     const model = await engine.loadDinoModel();
     const canvas = document.createElement("canvas");
     canvas.width = 224;
@@ -156,14 +156,15 @@ try {
         ctx.fillRect(x, y, 8, 8);
       }
     }
-    const vector = await engine.extractImageVector(model, canvas.toDataURL("image/png"));
+    const imageBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const vector = await engine.extractImageVector(model, imageBlob);
     return {
       length: vector.length,
       finite: Array.from(vector).every(Number.isFinite),
       norm: Math.hypot(...vector)
     };
   });
-  assert.equal(inference.length, 384);
+  assert.equal(inference.length, 768);
   assert.equal(inference.finite, true);
   assert.ok(Math.abs(inference.norm - 1) < 1e-4);
 

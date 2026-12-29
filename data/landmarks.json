@@ -1,10 +1,242 @@
 [
-  {"id":"tokyo-tower","name":"東京タワー","query":"Tokyo Tower landmark","region":"東京都・日本","lat":35.6586,"lon":139.7454},
-  {"id":"sensoji","name":"浅草寺","query":"Sensoji Temple Asakusa","region":"東京都・日本","lat":35.7148,"lon":139.7967},
-  {"id":"fuji","name":"富士山","query":"Mount Fuji Japan","region":"静岡県・山梨県・日本","lat":35.3606,"lon":138.7274},
-  {"id":"eiffel","name":"エッフェル塔","query":"Eiffel Tower Paris","region":"パリ・フランス","lat":48.8584,"lon":2.2945},
-  {"id":"colosseum","name":"コロッセオ","query":"Colosseum Rome","region":"ローマ・イタリア","lat":41.8902,"lon":12.4922},
-  {"id":"taj-mahal","name":"タージ・マハル","query":"Taj Mahal Agra","region":"アーグラ・インド","lat":27.1751,"lon":78.0421},
-  {"id":"sydney-opera","name":"シドニー・オペラハウス","query":"Sydney Opera House Australia","region":"シドニー・オーストラリア","lat":-33.8568,"lon":151.2153},
-  {"id":"golden-gate","name":"ゴールデンゲートブリッジ","query":"Golden Gate Bridge San Francisco","region":"サンフランシスコ・米国","lat":37.8199,"lon":-122.4783}
+  {
+    "id": "tokyo-tower",
+    "name": "東京タワー",
+    "query": "Tokyo Tower Tokyo Japan",
+    "region": "東京都・日本",
+    "lat": 35.6586,
+    "lon": 139.7454
+  },
+  {
+    "id": "sensoji",
+    "name": "浅草寺",
+    "query": "Sensoji Temple Asakusa Tokyo",
+    "region": "東京都・日本",
+    "lat": 35.7148,
+    "lon": 139.7967
+  },
+  {
+    "id": "fuji",
+    "name": "富士山",
+    "query": "Mount Fuji Japan",
+    "region": "静岡県・山梨県・日本",
+    "lat": 35.3606,
+    "lon": 138.7274
+  },
+  {
+    "id": "eiffel",
+    "name": "エッフェル塔",
+    "query": "Eiffel Tower Paris France",
+    "region": "パリ・フランス",
+    "lat": 48.8584,
+    "lon": 2.2945
+  },
+  {
+    "id": "colosseum",
+    "name": "コロッセオ",
+    "query": "Colosseum Rome Italy",
+    "region": "ローマ・イタリア",
+    "lat": 41.8902,
+    "lon": 12.4922
+  },
+  {
+    "id": "taj-mahal",
+    "name": "タージ・マハル",
+    "query": "Taj Mahal Agra India",
+    "region": "アーグラ・インド",
+    "lat": 27.1751,
+    "lon": 78.0421
+  },
+  {
+    "id": "sydney-opera",
+    "name": "シドニー・オペラハウス",
+    "query": "Sydney Opera House Australia",
+    "region": "シドニー・オーストラリア",
+    "lat": -33.8568,
+    "lon": 151.2153
+  },
+  {
+    "id": "golden-gate",
+    "name": "ゴールデンゲートブリッジ",
+    "query": "Golden Gate Bridge San Francisco",
+    "region": "サンフランシスコ・米国",
+    "lat": 37.8199,
+    "lon": -122.4783
+  },
+  {
+    "id": "fushimi-inari",
+    "name": "伏見稲荷大社",
+    "query": "Fushimi Inari Taisha Kyoto Japan",
+    "region": "京都府・日本",
+    "lat": 34.9671,
+    "lon": 135.7727
+  },
+  {
+    "id": "kiyomizu-dera",
+    "name": "清水寺",
+    "query": "Kiyomizu dera Kyoto Japan",
+    "region": "京都府・日本",
+    "lat": 34.9949,
+    "lon": 135.785
+  },
+  {
+    "id": "osaka-castle",
+    "name": "大阪城",
+    "query": "Osaka Castle Japan",
+    "region": "大阪府・日本",
+    "lat": 34.6873,
+    "lon": 135.5262
+  },
+  {
+    "id": "himeji-castle",
+    "name": "姫路城",
+    "query": "Himeji Castle Japan",
+    "region": "兵庫県・日本",
+    "lat": 34.8394,
+    "lon": 134.6939
+  },
+  {
+    "id": "itsukushima",
+    "name": "厳島神社",
+    "query": "Itsukushima Shrine floating torii Miyajima Japan",
+    "region": "広島県・日本",
+    "lat": 34.2959,
+    "lon": 132.3198
+  },
+  {
+    "id": "tokyo-skytree",
+    "name": "東京スカイツリー",
+    "query": "Tokyo Skytree Japan",
+    "region": "東京都・日本",
+    "lat": 35.7101,
+    "lon": 139.8107
+  },
+  {
+    "id": "shibuya-crossing",
+    "name": "渋谷スクランブル交差点",
+    "query": "Shibuya Crossing Tokyo Japan",
+    "region": "東京都・日本",
+    "lat": 35.6595,
+    "lon": 139.7005
+  },
+  {
+    "id": "statue-liberty",
+    "name": "自由の女神",
+    "query": "Statue of Liberty New York",
+    "region": "ニューヨーク・米国",
+    "lat": 40.6892,
+    "lon": -74.0445
+  },
+  {
+    "id": "times-square",
+    "name": "タイムズスクエア",
+    "query": "Times Square New York",
+    "region": "ニューヨーク・米国",
+    "lat": 40.758,
+    "lon": -73.9855
+  },
+  {
+    "id": "grand-canyon",
+    "name": "グランドキャニオン",
+    "query": "Grand Canyon South Rim Arizona",
+    "region": "アリゾナ州・米国",
+    "lat": 36.1069,
+    "lon": -112.1129
+  },
+  {
+    "id": "machu-picchu",
+    "name": "マチュ・ピチュ",
+    "query": "Machu Picchu Peru",
+    "region": "クスコ・ペルー",
+    "lat": -13.1631,
+    "lon": -72.545
+  },
+  {
+    "id": "chichen-itza",
+    "name": "チチェン・イッツァ",
+    "query": "Chichen Itza Mexico",
+    "region": "ユカタン州・メキシコ",
+    "lat": 20.6843,
+    "lon": -88.5678
+  },
+  {
+    "id": "petra",
+    "name": "ペトラ遺跡",
+    "query": "Petra Jordan Treasury",
+    "region": "マアーン県・ヨルダン",
+    "lat": 30.3285,
+    "lon": 35.4444
+  },
+  {
+    "id": "burj-khalifa",
+    "name": "ブルジュ・ハリファ",
+    "query": "Burj Khalifa Dubai",
+    "region": "ドバイ・UAE",
+    "lat": 25.1972,
+    "lon": 55.2744
+  },
+  {
+    "id": "great-wall-mutianyu",
+    "name": "万里の長城（慕田峪）",
+    "query": "Mutianyu Great Wall China",
+    "region": "北京・中国",
+    "lat": 40.4319,
+    "lon": 116.5704
+  },
+  {
+    "id": "forbidden-city",
+    "name": "故宮（紫禁城）",
+    "query": "Forbidden City Beijing China",
+    "region": "北京・中国",
+    "lat": 39.9163,
+    "lon": 116.3972
+  },
+  {
+    "id": "angkor-wat",
+    "name": "アンコール・ワット",
+    "query": "Angkor Wat Cambodia",
+    "region": "シェムリアップ・カンボジア",
+    "lat": 13.4125,
+    "lon": 103.867
+  },
+  {
+    "id": "christ-redeemer",
+    "name": "コルコバードのキリスト像",
+    "query": "Christ the Redeemer Rio de Janeiro",
+    "region": "リオデジャネイロ・ブラジル",
+    "lat": -22.9519,
+    "lon": -43.2105
+  },
+  {
+    "id": "acropolis",
+    "name": "アテネのアクロポリス",
+    "query": "Acropolis Parthenon Athens Greece",
+    "region": "アテネ・ギリシャ",
+    "lat": 37.9715,
+    "lon": 23.7257
+  },
+  {
+    "id": "leaning-tower-pisa",
+    "name": "ピサの斜塔",
+    "query": "Leaning Tower of Pisa Italy",
+    "region": "ピサ・イタリア",
+    "lat": 43.723,
+    "lon": 10.3966
+  },
+  {
+    "id": "big-ben",
+    "name": "ビッグ・ベン",
+    "query": "Big Ben Elizabeth Tower London",
+    "region": "ロンドン・英国",
+    "lat": 51.5007,
+    "lon": -0.1246
+  },
+  {
+    "id": "sagrada-familia",
+    "name": "サグラダ・ファミリア",
+    "query": "Sagrada Familia Barcelona Spain",
+    "region": "バルセロナ・スペイン",
+    "lat": 41.4036,
+    "lon": 2.1744
+  }
 ]

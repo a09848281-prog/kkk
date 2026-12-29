@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.3.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.4.0</span></div>
   </header>
 
   <main class="layout">
@@ -83,10 +83,10 @@
           <p class="privacy-small">GPS座標はこの端末内で解析し、あなたが表示操作をしたときだけ画面と地図に表示します。写真ファイルは送信しません。</p>
         </div>
         <div class="detail-box">
-          <div class="detail-title">WASMエンジン</div>
+          <div class="detail-title">画像解析エンジン</div>
           <div class="engine-row"><span>OpenCV ORB</span><b id="opencvStatus">未読込</b></div>
-          <div class="engine-row"><span>DINOv2-small</span><b id="dinoStatus">未読込</b></div>
-          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU</b></div>
+          <div class="engine-row"><span>DINOv2-base</span><b id="dinoStatus">未読込</b></div>
+          <div class="engine-row"><span>推論デバイス</span><b>WebGPU / WASM CPU</b></div>
         </div>
       </div>
     </section>
@@ -94,14 +94,14 @@
     <section class="panel ai-panel">
       <div class="panel-heading">
         <div><span class="step">03</span><h2>AI視覚特徴の比較</h2></div>
-        <span class="subtle">DINOv2 · ONNX · WASM</span>
+        <span class="subtle">DINOv2-base · ONNX · WebGPU / WASM</span>
       </div>
       <div class="ai-description">
-        <div><b>DINOv2-small 画像特徴抽出</b><p>画像を特徴ベクトルに変換し、公開ランドマークの参照画像と比較します。位置座標を直接予測するモデルではありません。</p></div>
-        <div class="model-size"><strong>約25 MB（q8）</strong><small>量子化済み重みの目安</small></div>
+        <div><b>DINOv2-base 画像特徴抽出</b><p>DINOv2-baseで画像特徴を抽出し、各ランドマークにつき複数の公開参照画像と照合します。位置座標を直接予測するモデルではありません。</p></div>
+        <div class="model-size"><strong>約91 MB（WASM Q8） / 約173 MB（WebGPU FP16）</strong><small>量子化済み重みの目安</small></div>
       </div>
       <div class="button-row">
-        <button class="button secondary" id="loadDinoButton" type="button" disabled>WASM AIモデルを読み込む</button>
+        <button class="button secondary" id="loadDinoButton" type="button" disabled>高精度AIモデルを読み込む</button>
         <button class="button primary" id="compareButton" type="button" disabled>公開ランドマークと比較</button>
       </div>
       <div class="progress-wrap hidden" id="progressWrap"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>

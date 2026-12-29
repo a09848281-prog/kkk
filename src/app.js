@@ -1,6 +1,6 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.3.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.3.0";
-import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.3.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.4.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.4.0";
+import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.4.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -234,8 +234,8 @@ async function runOrb() {
     }
     window.setTimeout(clearProgress, 5000);
   } catch (error) {
-    setMetric("opencvStatus", "エラー");
-    setProgress(0, "OpenCV解析に失敗しました。");
+    setMetric("opencvStatus", "解析エラー");
+    setProgress(0, "ORB解析に失敗しました。OpenCVと代替エンジンの詳細:");
     progressBytes.textContent = error.message || String(error);
     toast(error.message || "OpenCV解析に失敗しました。");
   } finally {
@@ -278,13 +278,13 @@ function handleModelProgress(info) {
 async function loadAiModel() {
   setBusy(loadDinoButton, true, "AIモデル取得中…");
   setMetric("dinoStatus", "取得中");
-  setProgress(2, "WASMランタイムとDINOv2-smallを準備中…", "q8量子化モデルは約25 MBです。初回はランタイムも取得します。");
+  setProgress(2, "WASMランタイムとDINOv2-baseを準備中…", "WASM Q8は約91 MB、対応端末のWebGPU FP16は約173 MBです。初回はランタイムも取得します。");
   try {
     await loadDinoModel(handleModelProgress);
     state.dinoReady = true;
     setMetric("dinoStatus", "準備完了");
-    setProgress(100, "DINOv2-small / WASM 準備完了", "モデルとランタイムはブラウザキャッシュに保存される場合があります。");
-    toast("WASM AIモデルを読み込みました。");
+    setProgress(100, "DINOv2-base 準備完了", "モデルとランタイムはブラウザキャッシュに保存される場合があります。");
+    toast("高精度DINOv2-base AIモデルを読み込みました。");
     window.setTimeout(clearProgress, 3000);
   } catch (error) {
     state.dinoReady = false;
@@ -321,7 +321,8 @@ function renderCandidates(results) {
     const title = document.createElement("b");
     title.textContent = (index + 1) + ". " + item.name;
     const detail = document.createElement("small");
-    detail.textContent = item.region + " · " + item.imageTitle;
+    detail.textContent = item.region + " · " + item.imageTitle
+      + (item.evidenceCount ? " · 参照画像 " + item.evidenceCount + " 枚を照合" : "");
     info.append(title, detail);
 
     const score = document.createElement("div");
@@ -579,7 +580,7 @@ async function init() {
   bindEvents();
   try {
     state.landmarks = await loadLandmarks();
-    runtimeStatus.textContent = "端末内処理 · WASM CPU";
+    runtimeStatus.textContent = "端末内処理 · WebGPU / WASM";
     $("analysisState").textContent = "待機中";
     await initMap();
   } catch (error) {

@@ -70,11 +70,12 @@ const requiredWasmTokens = [
 for (const token of requiredWasmTokens) verify(wasm.includes(token), "WASM engine includes " + token);
 
 const requiredAiTokens = [
-  "image-feature-extraction","Xenova/dinov2-small","device: \"wasm\"",
-  "dtype","q8","q4","progress_callback","pool: true",
+  "image-feature-extraction","Xenova/dinov2-base","device: \"webgpu\"","device: \"wasm\"",
+  "dtype","fp16","q8","q4","progress_callback","pool: true",
   "embeddingFromTensor","normalizeEmbedding","cosineSimilarity",
-  "extractImageVector","AbortController","findCommonsThumbnail",
-  "fetchAsObjectUrl","URL.revokeObjectURL","allowRemoteModels",
+  "extractImageVector","AbortController","findCommonsImages",
+  "fetchImageBlob","MAX_REFERENCE_IMAGES","VECTOR_CACHE","installResilientFetch",
+  "useBrowserCache","useWasmCache","allowRemoteModels",
   "allowLocalModels","numThreads","TRANSFORMERS_SOURCES"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
@@ -88,7 +89,7 @@ const requiredMetadataTokens = [
 ];
 for (const token of requiredMetadataTokens) verify(meta.includes(token), "metadata parser includes " + token);
 
-verify(landmarks.length >= 8, "landmark data has at least eight records");
+verify(landmarks.length >= 25, "expanded public landmark data has at least twenty-five records");
 verify(new Set(landmarks.map((x) => x.id)).size === landmarks.length, "landmark IDs are unique");
 for (const item of landmarks) {
   verify(typeof item.id === "string" && item.id.length > 0, "landmark ID is valid");
@@ -107,7 +108,8 @@ const requiredCssTokens = [
 for (const token of requiredCssTokens) verify(css.includes(token), "style rule exists: " + token);
 
 verify(html.includes("WASM CPU"), "UI specifies WASM CPU runtime");
-verify(!/navigator\.gpu|requestAdapter\s*\(/i.test(app + wasm + ai), "WebGPU is not referenced in application runtime");
+verify(/navigator\.gpu/.test(ai), "WebGPU acceleration is feature-detected");
+verify(ai.includes("DINOv2-base"), "higher-capacity base visual model is selected");
 verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");

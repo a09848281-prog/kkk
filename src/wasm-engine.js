@@ -1,9 +1,14 @@
 const MAX_ANALYSIS_EDGE = 1600;
 const OPEN_CV_MODULE_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/+esm",
+  "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/+esm",
   "https://esm.sh/@techstark/opencv-js@5.0.0-release.1?bundle"
 ];
-const OPEN_CV_CLASSIC_SOURCE = "https://docs.opencv.org/5.0.0/opencv.js";
+const OPEN_CV_CLASSIC_SOURCES = [
+  "https://docs.opencv.org/4.12.0/opencv.js",
+  "https://docs.opencv.org/4.10.0/opencv.js",
+  "https://docs.opencv.org/5.0.0/opencv.js"
+];
 
 let openCvPromise;
 
@@ -200,7 +205,9 @@ async function loadOpenCvClassicSource(source, onProgress) {
     const globalCandidate = getCvCandidate(moduleObject);
     if (hasOrbApi(globalCandidate)) return globalCandidate;
     if (globalCandidate && typeof globalCandidate.then === "function") {
-      return await withTimeout(globalCandidate, 90000, "OpenCV WASMの起動がタイムアウトしました。");
+      const resolvedGlobal = await withTimeout(globalCandidate, 90000, "OpenCV WASMの起動がタイムアウトしました。");
+      if (!hasOrbApi(resolvedGlobal)) throw new Error("OpenCV WASMは起動しましたがORB APIがありません。");
+      return resolvedGlobal;
     }
     const resolved = await withTimeout(ready, 90000, "OpenCV WASM初期化通知を受信できませんでした。");
     if (!hasOrbApi(resolved)) throw new Error("OpenCV classic buildからORB APIを取得できません。");
@@ -232,13 +239,15 @@ async function loadOpenCV(onProgress = () => {}) {
       }
     }
 
-    try {
-      return await loadOpenCvClassicSource(OPEN_CV_CLASSIC_SOURCE, onProgress);
-    } catch (error) {
-      failures.push(OPEN_CV_CLASSIC_SOURCE + ": " + (error?.message || String(error)));
+    for (const source of OPEN_CV_CLASSIC_SOURCES) {
+      try {
+        return await loadOpenCvClassicSource(source, onProgress);
+      } catch (error) {
+        failures.push(source + ": " + (error?.message || String(error)));
+      }
     }
 
-    throw new Error("OpenCV.jsを3方式で試しましたが初期化できませんでした。 " + failures.join(" | "));
+    throw new Error("OpenCV.jsのESMとclassic buildをすべて試しましたが初期化できませんでした。 " + failures.join(" | "));
   })().catch((error) => {
     openCvPromise = null;
     throw error;
@@ -442,8 +451,14 @@ export async function runOrbDetection(canvas, onProgress = () => {}) {
     }
   } catch (error) {
     onProgress("OpenCVを利用できないためJavaScriptのFAST + BRIEFへ切り替えます…");
-    const fallback = makeFastBriefFallback(canvas);
-    return { ...fallback, warning: error?.message || String(error) };
+    try {
+      const fallback = makeFastBriefFallback(canvas, 1200);
+      return { ...fallback, warning: error?.message || String(error) };
+    } catch (fallbackError) {
+      throw new Error("OpenCV ORBとJavaScript FAST+BRIEFの両方に失敗しました。OpenCV: "
+        + (error?.message || String(error)) + " / FAST+BRIEF: "
+        + (fallbackError?.message || String(fallbackError)));
+    }
   }
 }
 
