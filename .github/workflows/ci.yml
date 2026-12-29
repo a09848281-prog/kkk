@@ -23,8 +23,8 @@ jobs:
           node --check src/app.js
           node --check src/wasm-engine.js
           node --check src/landmark-engine.js
-      - name: Run smoke tests
-        run: node tests/smoke.mjs
+      - name: Run unit and static audit tests
+        run: npm test
       - name: Validate landmark catalog
         run: |
           python - <<'PY'
