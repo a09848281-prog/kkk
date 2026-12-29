@@ -1,4 +1,4 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.7.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.9.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -432,9 +432,148 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
   }));
 }
 
+
+const KARTAVIEW_PHOTO_API = "https://api.kartaview.org/2.0/photo/";
+
+function streetPhotoItems(payload) {
+  const result = payload?.result?.data ?? payload?.data ?? payload?.result?.photos ?? [];
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.data)) return result.data;
+  return [];
+}
+
+function toHttpsImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    url.protocol = "https:";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+export function parseKartaViewPhotos(payload, candidate, limit = 8) {
+  const items = streetPhotoItems(payload);
+  const results = [];
+  const seen = new Set();
+  for (const entry of items) {
+    const photo = entry?.data && typeof entry.data === "object"
+      ? { ...entry, ...entry.data } : entry;
+    const id = String(photo?.id ?? photo?.photoId ?? "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const latitude = Number(photo.lat ?? photo.latitude ?? photo.matchLat);
+    const longitude = Number(photo.lng ?? photo.lon ?? photo.longitude ?? photo.matchLng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < 20 || latitude > 45.8 || longitude < 122 || longitude > 154.5) continue;
+
+    const visibility = String(photo.visibility || "").toLowerCase();
+    if (visibility && !["public", "visible", "active"].includes(visibility)) continue;
+
+    const imageUrl = toHttpsImageUrl(photo.fileurlProc || photo.fileurl || photo.fileUrl
+      || photo.fileurlTh || photo.fileurlLTh || photo.thumbnailUrl);
+    const thumbUrl = toHttpsImageUrl(photo.fileurlLTh || photo.fileurlTh || photo.thumbnailUrl
+      || photo.fileurlProc || photo.fileurl || photo.fileUrl);
+    if (!imageUrl || !thumbUrl) continue;
+
+    const distanceKm = haversineKm(candidate.lat, candidate.lon, latitude, longitude);
+    if (distanceKm > 0.8) continue;
+    results.push({
+      id,
+      source: "KartaView",
+      candidateId: candidate.id,
+      candidateRank: candidate.geoRank || null,
+      latitude,
+      longitude,
+      distanceMeters: Math.round(distanceKm * 1000),
+      heading: Number.isFinite(Number(photo.heading)) ? Number(photo.heading) : null,
+      shotDate: String(photo.shotDate || photo.dateAdded || photo.dateProcessed || ""),
+      sequenceId: String(photo.sequenceId || photo.sequence?.id || ""),
+      sequenceIndex: Number.isFinite(Number(photo.sequenceIndex)) ? Number(photo.sequenceIndex) : null,
+      imageUrl,
+      thumbUrl,
+      pageUrl: "https://api.kartaview.org/2.0/photo/" + encodeURIComponent(id),
+      visualMatches: null,
+      visualSimilarity: null,
+      visualError: ""
+    });
+  }
+  return results.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, Math.max(1, limit));
+}
+
+export async function searchKartaViewImages(candidates, onProgress = () => {}) {
+  const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
+    .slice(0, 3);
+  if (!points.length) return [];
+  const responses = await Promise.all(points.map(async (candidate, index) => {
+    const params = new URLSearchParams({
+      lat: candidate.lat.toFixed(6),
+      lng: candidate.lon.toFixed(6),
+      zoomLevel: "18",
+      radius: "250",
+      join: "sequence",
+      orderBy: "id",
+      orderDirection: "desc"
+    });
+    onProgress({
+      status: "streetview",
+      message: "KartaView公開道路画像を候補 #" + (index + 1) + " 周辺で検索中…"
+    });
+    try {
+      const payload = await fetchJson(KARTAVIEW_PHOTO_API + "?" + params.toString(), 18000);
+      return parseKartaViewPhotos(payload, candidate, 6);
+    } catch (error) {
+      onProgress({
+        status: "streetview-warning",
+        message: "KartaView候補 #" + (index + 1) + " は取得できませんでした: " + (error?.message || String(error))
+      });
+      return [];
+    }
+  }));
+  const merged = new Map();
+  for (const item of responses.flat()) {
+    const current = merged.get(item.id);
+    if (!current || item.distanceMeters < current.distanceMeters) merged.set(item.id, item);
+  }
+  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 10);
+}
+
+export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}) {
+  if (!queryCanvas || !Array.isArray(photos) || !photos.length) return photos || [];
+  const query = makeFastBriefFallback(queryCanvas, 220);
+  const ranked = [];
+  for (let index = 0; index < photos.length; index++) {
+    const photo = photos[index];
+    try {
+      const canvas = await canvasFromRemoteImage(photo.imageUrl);
+      const reference = makeFastBriefFallback(canvas, 220);
+      const score = matchBinaryDescriptors(query, reference);
+      ranked.push({ ...photo, visualMatches: score.matches, visualSimilarity: score.similarity });
+    } catch (error) {
+      ranked.push({
+        ...photo,
+        visualMatches: null,
+        visualSimilarity: null,
+        visualError: error?.message || String(error)
+      });
+    }
+    onProgress({
+      status: "streetview",
+      message: "KartaView道路画像のORB特徴点を比較中… " + (index + 1) + " / " + photos.length
+    });
+  }
+  return ranked.sort((a, b) =>
+    (b.visualMatches ?? -1) - (a.visualMatches ?? -1) || a.distanceMeters - b.distanceMeters
+  );
+}
+
 export function fuseLocationEvidence(candidates, evidence = {}) {
   const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
   const commonsItems = Array.isArray(evidence.commons) ? evidence.commons : [];
+  const streetItems = Array.isArray(evidence.streetView) ? evidence.streetView : [];
   const ranked = (candidates || []).map((candidate, index) => {
     const osm = osmItems.find((item) => item.candidateId === candidate.id) || null;
     const mapNameMatches = Math.min(4, osm?.textMatches?.length || 0);
@@ -447,7 +586,15 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     const baseRankPoints = Math.max(0, 11 - geoGalleryRank);
     const mapNamePoints = mapNameMatches * 5;
     const commonsGpsPoints = Math.min(2, nearbyCommons.length) * 12;
-    const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints;
+    const streetVisualMatches = streetItems.filter((item) =>
+      item.candidateId === candidate.id
+      && Number.isFinite(item.visualMatches) && item.visualMatches >= 4
+      && Number.isFinite(item.visualSimilarity) && item.visualSimilarity >= 2
+    ).length;
+    // Street imagery contributes only when visual descriptors match; mere
+    // coverage near a candidate is not treated as proof of the photo location.
+    const streetViewPoints = Math.min(2, streetVisualMatches) * 5;
+    const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
     return {
       ...candidate,
       osmEvidence: osm,
@@ -479,24 +626,41 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
     ocr: { text: "", confidence: null, phrases: [] },
     commons: [],
     osm: [],
+    streetView: [],
     warnings: []
   };
+
+  // Fetch street-level frames while OCR initializes, so the slower OCR
+  // language download does not delay the first Street View coverage result.
+  const streetTask = (async () => {
+    const photos = await searchKartaViewImages(candidates, onProgress);
+    return rankKartaViewMatches(canvas, photos.slice(0, 8), onProgress);
+  })().catch((error) => {
+    result.warnings.push("KartaView: " + (error?.message || String(error)));
+    onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
+    return [];
+  });
+
   try {
     result.ocr = await recognizeSceneText(canvas, onProgress);
   } catch (error) {
     result.warnings.push("OCR: " + (error?.message || String(error)));
     onProgress({ status: "ocr-warning", message: "OCRは利用できませんでした: " + (error?.message || String(error)) });
   }
+
   try {
     const found = await searchCommonsImages(result.ocr.text, candidates, onProgress);
-    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 8), onProgress);
+    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 6), onProgress);
   } catch (error) {
     result.warnings.push("画像検索: " + (error?.message || String(error)));
   }
+
   try {
     result.osm = await inspectCandidateMaps(candidates, result.ocr.text, onProgress);
   } catch (error) {
     result.warnings.push("地図照合: " + (error?.message || String(error)));
   }
+
+  result.streetView = await streetTask;
   return result;
 }
