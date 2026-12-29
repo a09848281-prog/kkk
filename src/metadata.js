@@ -71,12 +71,24 @@ function formatValue(value, label) {
 
 function isValidCoordinate(latitude, longitude) {
   return Number.isFinite(latitude) && Number.isFinite(longitude)
-    && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
-;
+    && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
 }
 
 export async function parsePhotoMetadata(file) {
-  const module = await import(EXIFR_URL);
+  let module;
+  let importError;
+  for (const source of [
+    EXIFR_URL,
+    "https://unpkg.com/exifr@7.1.3/dist/full.esm.mjs"
+  ]) {
+    try {
+      module = await import(source);
+      break;
+    } catch (error) {
+      importError = error;
+    }
+  }
+  if (!module) throw new Error("EXIF解析ライブラリを取得できませんでした: " + (importError?.message || "CDN error"));
   const exifr = module.default || module;
   const [parsed, gps] = await Promise.all([
     exifr.parse(file, true).catch(() => undefined),
