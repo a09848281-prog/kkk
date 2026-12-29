@@ -524,7 +524,7 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     });
     try {
       const payload = await fetchJson(KARTAVIEW_PHOTO_API + "?" + params.toString(), 18000);
-      return parseKartaViewPhotos(payload, candidate, 6);
+      return parseKartaViewPhotos(payload, candidate, 4);
     } catch (error) {
       onProgress({
         status: "streetview-warning",
@@ -538,7 +538,7 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     const current = merged.get(item.id);
     if (!current || item.distanceMeters < current.distanceMeters) merged.set(item.id, item);
   }
-  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 10);
+  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6);
 }
 
 export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}) {
@@ -548,7 +548,13 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   for (let index = 0; index < photos.length; index++) {
     const photo = photos[index];
     try {
-      const canvas = await canvasFromRemoteImage(photo.imageUrl);
+      let canvas;
+      try {
+        canvas = await canvasFromRemoteImage(photo.imageUrl);
+      } catch (primaryError) {
+        if (!photo.thumbUrl || photo.thumbUrl === photo.imageUrl) throw primaryError;
+        canvas = await canvasFromRemoteImage(photo.thumbUrl);
+      }
       const reference = makeFastBriefFallback(canvas, 220);
       const score = matchBinaryDescriptors(query, reference);
       ranked.push({ ...photo, visualMatches: score.matches, visualSimilarity: score.similarity });
@@ -636,7 +642,7 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
   // language download does not delay the first Street View coverage result.
   const streetTask = (async () => {
     const photos = await searchKartaViewImages(candidates, onProgress);
-    return rankKartaViewMatches(canvas, photos.slice(0, 8), onProgress);
+    return rankKartaViewMatches(canvas, photos.slice(0, 6), onProgress);
   })().catch((error) => {
     result.warnings.push("KartaView: " + (error?.message || String(error)));
     onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
