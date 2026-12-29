@@ -82,7 +82,7 @@ const requiredAiTokens = [
   "RawImage.fromCanvas","rawImageFromCanvas","createMultiCropCanvases","multiCrop",
   "isJapanCoordinate","isJapanLandCoordinate","createJapanRefinementGrid",
   "全国粗探索","地域再探索","詳細再探索","JAPAN_BOUNDS",
-  "normalizedRows","LOGIT_SCALE","coordinates_100K"
+  "normalizedRows","LOGIT_SCALE","coordinates_100K","const limit","japanCoordinates"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
 
@@ -126,9 +126,9 @@ for (const token of requiredCssTokens) verify(css.includes(token), "style rule e
 verify(html.includes("WASM"), "UI specifies local WASM model inference");
 verify(html.includes("GeoCLIP"), "UI identifies the GeoCLIP geolocation model");
 verify(ai.includes("Xenova/geoclip-large-patch14"), "GeoCLIP worldwide geolocation model is selected");
-verify(ai.includes("coordinates.length"), "coordinate candidate list is evaluated");
+verify(ai.includes("japanCoordinates"), "candidate gallery is filtered to Japanese land only");\nverify(ai.includes("coordinates.length"), "coordinate candidate list is evaluated");
 verify(app.includes("locateImageJapan"), "application calls Japan-only geolocation instead of worldwide mode");
-verify(ai.includes("maxGalleryEntries"), "test mode can limit coordinate candidate count");
+verify(ai.includes("const limit") && ai.includes("slice(0, limit)"), "test mode can limit coordinate candidate count");
 verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
 verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
