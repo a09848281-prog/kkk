@@ -449,8 +449,11 @@ function renderCandidates(results) {
 
     const score = document.createElement("div");
     score.className = "score";
-    score.textContent = item.evidence
-      ? "根拠 +" + item.evidence.combinedEvidencePoints
+    const corroborationPoints = item.evidence
+      ? item.evidence.mapNamePoints + item.evidence.commonsGpsPoints
+      : 0;
+    score.textContent = corroborationPoints > 0
+      ? "追加根拠 +" + corroborationPoints
       : "AI順位 #" + item.geoRank;
     if (item.evidenceStrength) {
       const strength = document.createElement("small");
