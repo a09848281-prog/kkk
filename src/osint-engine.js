@@ -195,6 +195,22 @@ function createOcrContrastCanvas(source) {
   return canvas;
 }
 
+export function consensusOcrWords(originalWords, contrastWords, minimumConfidence = 75) {
+  const first = filterOcrWords(originalWords, minimumConfidence);
+  const second = filterOcrWords(contrastWords, minimumConfidence);
+  const firstText = normalizeOcrComparisonText(first.map((word) => word.text).join(" "));
+  const secondText = normalizeOcrComparisonText(second.map((word) => word.text).join(" "));
+  const agreed = new Map();
+  for (const word of [...first, ...second]) {
+    const token = normalizeOcrComparisonText(word.text);
+    if (!token || token.length < 2) continue;
+    if (!firstText.includes(token) || !secondText.includes(token)) continue;
+    const current = agreed.get(token);
+    if (!current || word.confidence > current.confidence) agreed.set(token, word);
+  }
+  return [...agreed.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 40);
+}
+
 export async function recognizeSceneText(canvas, onProgress = () => {}) {
   if (!canvas || !canvas.width || !canvas.height) throw new Error("OCR対象の画像がありません。");
   const signal = measureImageTextSignal(canvas);
@@ -235,22 +251,12 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
     const contrastResult = await withTimeout(worker.recognize(contrastCanvas), 180000,
       "補正画像の文字認識が3分でタイムアウトしました。");
 
-    const originalWords = filterOcrWords(originalResult?.data?.words || [], 75);
-    const contrastWords = filterOcrWords(contrastResult?.data?.words || [], 75);
-    const originalText = normalizeOcrComparisonText(originalWords.map((word) => word.text).join(" "));
-    const contrastText = normalizeOcrComparisonText(contrastWords.map((word) => word.text).join(" "));
-
-    const agreed = new Map();
-    for (const word of [...originalWords, ...contrastWords]) {
-      const token = normalizeOcrComparisonText(word.text);
-      if (!token || token.length < 2) continue;
-      // Require the same lexical content in both independent OCR views.
-      if (!originalText.includes(token) || !contrastText.includes(token)) continue;
-      const current = agreed.get(token);
-      if (!current || word.confidence > current.confidence) agreed.set(token, word);
-    }
-
-    const accepted = [...agreed.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 40);
+    // Only accept words independently repeated by both OCR views.
+    const accepted = consensusOcrWords(
+      originalResult?.data?.words || [],
+      contrastResult?.data?.words || [],
+      75
+    );
     const meanConfidence = accepted.length
       ? accepted.reduce((total, word) => total + word.confidence, 0) / accepted.length
       : null;
