@@ -1,6 +1,7 @@
 import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.5.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.5.0";
-import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";\nimport { analyzeSceneEvidence } from "./osint-engine.js?v=0.6.0";
+import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";
+import { analyzeSceneEvidence } from "./osint-engine.js?v=0.6.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -14,7 +15,8 @@ const state = {
   map: null,
   markerLayer: null,
   gpsMarkerLayer: null,
-  candidateMarkers: new Map()
+  candidateMarkers: new Map(),
+  sceneEvidence: null
 };
 
 const runtimeStatus = $("runtimeStatus");
@@ -119,6 +121,8 @@ function handleFile(file) {
   resetMetadataPanel();
   candidateResults.textContent = "「世界規模で位置を推定」を押すと、世界100,000地点のGPS候補をGeoCLIPで照合します。";
   candidateResults.className = "candidate-list empty-state";
+  state.sceneEvidence = null;
+  resetSceneEvidence();
   updateMap([]);
   toast("写真を端末内に読み込みました。");
 }
