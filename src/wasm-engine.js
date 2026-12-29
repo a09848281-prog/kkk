@@ -143,7 +143,8 @@ function withTimeout(promise, timeoutMs, message) {
 
 async function loadOpenCvModuleSource(source, onProgress) {
   onProgress("OpenCV ES module取得中: " + new URL(source).host);
-  const imported = await import(source);
+  const imported = await withTimeout(import(source), 30000,
+    "OpenCV ES moduleの取得が30秒でタイムアウトしました: " + new URL(source).host);
   const cv = await unwrapOpenCvModule(imported);
   onProgress("OpenCV ES moduleのWASM初期化完了");
   return cv;
