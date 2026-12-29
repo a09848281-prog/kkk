@@ -10,7 +10,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 2. **GeoCLIP image features** — Decode the selected photo into local Canvas pixels and construct a Transformers.js `RawImage` directly from the RGBA pixel buffer. This avoids asking the model to decode a second image URL.
 3. **Japan land filtering** — Load the simplified 47-prefecture GeoJSON geometry in `data/japan-land.json`. Candidate GPS gallery coordinates are filtered using point-in-polygon checks, including polygon holes. Coordinates outside the Japanese land polygons are excluded.
 4. **Three-stage search** — Score the Japan-only subset of GeoCLIP's 100,000-point coordinate gallery, then refine around spatially separated top results. The second pass uses approximately 1.5 km grid spacing; the final pass uses approximately 0.4 km spacing. Grid points are kept only when they fall inside the Japan land geometry.
-5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. KartaView photos near the top three candidate points are compared with the input using FAST + oriented BRIEF descriptors.
+5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. KartaView photos near the top three candidate points (250 m search radius per candidate) are compared with the input using FAST + oriented BRIEF descriptors; up to six images are compared.
 6. **Evidence fusion** — GeoCLIP ranking is kept as the baseline. A candidate is re-ranked only when corroborating OCR/map-name matches, GPS-tagged visual references, or sufficiently strong KartaView visual descriptor matches exist.
 
 ## Image decoding and ORB
@@ -37,7 +37,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 
 - The selected photo pixels are analysed locally in the browser; the original photo is not uploaded.
 - EXIF, GPS, and OCR are processed locally. EXIF coordinates stay hidden unless explicitly revealed.
-- OCR place/name phrases are sent to Wikimedia Commons. The top Japan candidate coordinates are sent to public OpenStreetMap Overpass endpoints.
+- OCR place/name phrases are sent to Wikimedia Commons. The top three Japan candidate coordinates are sent to public OpenStreetMap Overpass and KartaView endpoints to retrieve nearby map and street-image metadata.
 - The model weights, image conversion libraries (only when needed), 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, Commons/KartaView thumbnails, public KartaView photo metadata, and map tiles are downloaded from their respective services. Original photo bytes remain in the browser and are not sent to conversion-library CDNs.
 - OCR query filtering excludes obvious telephone, email, and postal-address lines, but cannot guarantee that every sensitive string will be recognised and removed.
 - Use this prototype for public landmarks and general scene research, not to identify a private person's home, routine, or sensitive whereabouts.
