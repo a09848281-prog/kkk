@@ -29,7 +29,7 @@ jobs:
           node --check src/app.js
           node --check src/wasm-engine.js
           node --check src/landmark-engine.js
-          node tests/smoke.mjs
+          npm test
           python - <<'PY'
           import json
           with open("data/landmarks.json", encoding="utf-8") as f:
