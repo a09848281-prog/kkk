@@ -14,3 +14,21 @@
 .candidate-pin{width:28px;height:28px;display:grid;place-items:center;border:2px solid #fff;border-radius:50%;background:#345eea;color:#fff;font:800 12px/1 system-ui;box-shadow:0 2px 9px #16264b66}
 .candidate-pin.first{width:34px;height:34px;background:#11a9bd;font-size:14px}
 @media(max-width:780px){.map-legend{align-items:flex-start;flex-direction:column;gap:5px}}
+
+.metadata-state{font-size:11px;line-height:1.65;color:var(--muted);padding:8px 0}
+.metadata-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.metadata-item{min-width:0;padding:9px 10px;border:1px solid #edf0f5;border-radius:9px;background:#fbfcfe}
+.metadata-item span,.metadata-item b{display:block;overflow-wrap:anywhere}
+.metadata-item span{font-size:9px;color:var(--muted);margin-bottom:4px}
+.metadata-item b{font-size:11px;line-height:1.5;font-weight:700}
+.gps-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px}
+.gps-actions .button{padding:9px 12px}
+#gpsCoordinateText{font-size:10px;line-height:1.6;color:#536b87}
+.privacy-small{font-size:9px;line-height:1.6;color:#8a93a4;margin:9px 0 0}
+.progress-bytes{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.candidate{cursor:pointer;border-radius:9px;padding-left:7px;padding-right:7px;transition:background .15s}
+.candidate:hover,.candidate:focus-visible{background:#f3f6ff;outline:2px solid #dbe4ff;outline-offset:-2px}
+.candidate-pin{font-variant-numeric:tabular-nums}
+.map-panel #map{height:500px}
+.leaflet-control-scale-line{font-size:10px}
+@media(max-width:780px){.metadata-grid{grid-template-columns:1fr}.map-panel #map{height:410px}}
