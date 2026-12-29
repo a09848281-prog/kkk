@@ -89,6 +89,6 @@ assert.match(app, /haversineDistanceKm/);
 assert.match(app, /fuseLocationEvidence/);
 assert.match(app, /progress_total/);
 assert.match(app, /maxZoom:\s*19/);
-assert.match(app, /image\/jpeg/);
+assert.match(normalizer, /image\/jpeg/);
 
 console.log("NOVA GEO smoke tests passed:", landmarks.length, "public landmark records.");
