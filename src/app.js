@@ -386,6 +386,8 @@ function resetSceneEvidence() {
   if (commons) commons.replaceChildren();
   const osm = $("mapEvidence");
   if (osm) osm.replaceChildren();
+  const street = $("streetViewMatches");
+  if (street) street.replaceChildren();
 }
 
 function renderSceneEvidence(evidence) {
