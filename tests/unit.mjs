@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   makeFastBriefFallback
 } from "../src/wasm-engine.js";
@@ -77,6 +78,35 @@ check("Japanese land polygon filter distinguishes land from nearby sea", () => {
   assert.equal(isJapanLandCoordinate(36.2, 138.5, polygons), false);
   assert.equal(isJapanLandCoordinate(35.5, 139.5, polygons), false);
 });
+check("Actual prefecture polygons accept Japan and reject nearby countries", () => {
+  const geo = JSON.parse(readFileSync(new URL("../data/japan-land.json", import.meta.url), "utf8"));
+  const polygons = [];
+  for (const feature of geo.features) {
+    const geometry = feature.geometry;
+    const parts = geometry.type === "Polygon" ? [geometry.coordinates]
+      : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+    for (const rings of parts) {
+      const outer = rings[0] || [];
+      const xs = outer.map((p) => Number(p[0]));
+      const ys = outer.map((p) => Number(p[1]));
+      polygons.push({
+        rings,
+        bounds: {
+          minLon: Math.min(...xs), maxLon: Math.max(...xs),
+          minLat: Math.min(...ys), maxLat: Math.max(...ys)
+        }
+      });
+    }
+  }
+  assert.ok(isJapanLandCoordinate(35.681236, 139.767125, polygons), "Tokyo should be included");
+  assert.ok(isJapanLandCoordinate(34.702485, 135.495951, polygons), "Osaka should be included");
+  assert.ok(isJapanLandCoordinate(26.212401, 127.680932, polygons), "Naha should be included");
+  assert.equal(isJapanLandCoordinate(37.5665, 126.9780, polygons), false, "Seoul must be excluded");
+  assert.equal(isJapanLandCoordinate(35.1796, 129.0756, polygons), false, "Busan must be excluded");
+  assert.equal(isJapanLandCoordinate(25.0330, 121.5654, polygons), false, "Taipei must be excluded");
+  assert.equal(isJapanLandCoordinate(31.2304, 121.4737, polygons), false, "Shanghai must be excluded");
+});
+
 check("Japan refinement grid remains within supplied land geometry", () => {
   const polygons = [{
     bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
