@@ -46,8 +46,8 @@ check("Commons EXIF GPS decimal coordinates are parsed", () => {
   assert.equal(parseOptionalCoordinate("139.767125", -180, 180), 139.767125);
 });
 check("Commons EXIF GPS degrees-minutes-seconds coordinates are parsed", () => {
-  const latitude = parseOptionalCoordinate("35°40'52.45\\"N", -90, 90);
-  const longitude = parseOptionalCoordinate("139°41'01.65\\"E", -180, 180);
+  const latitude = parseOptionalCoordinate("35°40′52.45″N", -90, 90);
+  const longitude = parseOptionalCoordinate("139°41′01.65″E", -180, 180);
   assert.ok(Math.abs(latitude - 35.681236) < 0.00001);
   assert.ok(Math.abs(longitude - 139.683792) < 0.00001);
 });
