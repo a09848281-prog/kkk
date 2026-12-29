@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.5.0">
+  <link rel="stylesheet" href="./styles.css?v=0.6.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.5.0"></script>
+  <script type="module" src="./src/app.js?v=0.6.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,14 +19,14 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.5.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.6.0</span></div>
   </header>
 
   <main class="layout">
     <section class="intro">
       <div class="eyebrow">CLIENT-SIDE VISUAL RESEARCH</div>
       <h1>写真の特徴を、<span>ブラウザ内で解析。</span></h1>
-      <p>GeoCLIPが写真の特徴をGPS座標モデルと照合し、世界100,000地点から位置候補を推定します。画像ファイルは外部へアップロードされません。</p>
+      <p>GeoCLIPの複数領域推論で世界10万地点を照合し、OCR・公開画像・地図データで候補を追加検証します。写真本体は外部へ送信しません。</p>
       <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 選択した写真の内容を外部サーバーへ送信しません。GeoCLIPモデルとGPS座標ギャラリーは必要に応じてダウンロードします。</span></div>
     </section>
 
@@ -40,7 +40,7 @@
           <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff,image/x-tiff,image/heic-sequence,image/heif-sequence">
           <span class="upload-icon">＋</span>
           <strong>写真を選択、またはここにドロップ</strong>
-          <small>写真はこのブラウザ内でのみ読み込みます</small>
+          <small>写真本体はこのブラウザ内だけで処理します</small>
         </label>
         <div class="preview-wrap hidden" id="previewWrap">
           <img id="photoPreview" alt="選択した写真のプレビュー">
@@ -86,7 +86,7 @@
           <div class="detail-title">画像解析エンジン</div>
           <div class="engine-row"><span>OpenCV ORB</span><b id="opencvStatus">未読込</b></div>
           <div class="engine-row"><span>GeoCLIP</span><b id="dinoStatus">未読込</b></div>
-          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4量子化）</b></div>
+          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4 / 5 crop）</b></div>
         </div>
       </div>
     </section>
@@ -94,11 +94,11 @@
     <section class="panel ai-panel">
       <div class="panel-heading">
         <div><span class="step">03</span><h2>AI視覚特徴の比較</h2></div>
-        <span class="subtle">GeoCLIP · ONNX Q4 · WASM</span>
+        <span class="subtle">GeoCLIP · ONNX Q4 · WASM · Multi-crop</span>
       </div>
       <div class="ai-description">
         <div><b>GeoCLIP 世界規模GPS推定</b><p>GeoCLIPは写真特徴とGPS座標を共通の特徴空間で照合し、世界100,000地点の候補から上位位置を推定します。</p></div>
-        <div class="model-size"><strong>約237 MB（Q4・画像＋GPSの2モデル）</strong><small>画像モデル約199 MB ＋ GPSモデル約37.8 MB（重み合計）</small></div>
+        <div class="model-size"><strong>約237 MB（GeoCLIP Q4重み）</strong><small>初回のみ取得。OCRの日本語・英語データも追加取得します。</small></div>
       </div>
       <div class="button-row">
         <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む</button>
@@ -109,9 +109,32 @@
       <p class="disclaimer">GeoCLIPの順位は世界100,000地点のGPSギャラリーに対する候補順位です。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
     </section>
 
+    <section class="panel scene-evidence-panel" id="sceneEvidencePanel">
+      <div class="panel-heading">
+        <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
+        <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
+      </div>
+      <p class="evidence-intro">AI候補に対して日本語・英語OCR、Wikimedia Commonsの公開画像検索とFAST+BRIEF比較、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
+      <div class="evidence-grid">
+        <article class="evidence-box">
+          <b>① OCRで読み取った文字</b>
+          <pre id="ocrResult">未解析</pre>
+        </article>
+        <article class="evidence-box">
+          <b>② 公開画像との視覚的な比較</b>
+          <div id="commonsMatches" class="reference-list">位置推定後に検索します。</div>
+        </article>
+        <article class="evidence-box">
+          <b>③ 地図・周辺環境の照合</b>
+          <div id="mapEvidence" class="map-evidence-list">位置推定後に照合します。</div>
+        </article>
+      </div>
+      <p class="disclaimer">Commons検索は公開画像の一部を対象とし、インターネット全体の逆画像検索ではありません。FAST+BRIEFの一致数は参考値です。OSMの建物・道路などは地図の登録状況に依存し、画像そのものとの一致を保証しません。</p>
+    </section>
+
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">04</span><h2>世界GPS候補マップ</h2></div>
+        <div><span class="step">05</span><h2>世界GPS候補マップ</h2></div>
         <span class="subtle">世界100,000地点のGPS候補</span>
       </div>
       <div id="map" role="application" aria-label="GeoCLIPが推定した世界GPS候補地図"></div>
