@@ -403,6 +403,7 @@ function renderSceneEvidence(evidence) {
     parts.push("OCR " + (text ? "完了" : "文字なし"));
     parts.push("Commons " + (evidence.commons?.length || 0) + "件");
     parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
+    parts.push("KartaView " + (evidence.streetView?.length || 0) + "枚");
     if (evidence.exif?.gpsPresent) {
       parts.unshift("EXIF GPSあり（GeoCLIP元1位との差 " + evidence.exif.nearestDistanceKm.toFixed(1) + " km、座標非表示）");
     } else {
@@ -492,6 +493,50 @@ function renderSceneEvidence(evidence) {
       osm.append(card);
     });
   }
+
+  const street = $("streetViewMatches");
+  street.replaceChildren();
+  if (!evidence.streetView?.length) {
+    street.textContent = "候補周辺に公開KartaView道路画像がないか、API・画像へのアクセスが制限されています。道路画像の登録が少ない地域では表示されません。";
+  } else {
+    evidence.streetView.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "reference-card";
+      const link = document.createElement("a");
+      link.href = item.pageUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = "KartaView公開画像のメタデータを開く";
+      const image = document.createElement("img");
+      image.src = item.thumbUrl;
+      image.alt = "KartaView 公開道路画像";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      link.append(image);
+
+      const info = document.createElement("div");
+      const title = document.createElement("b");
+      title.textContent = "KartaView · 候補 #" + (item.candidateRank || "—") + " 周辺";
+      const detail = document.createElement("small");
+      const details = ["距離 " + item.distanceMeters + " m"];
+      if (item.shotDate) details.push("撮影 " + item.shotDate.slice(0, 10));
+      if (Number.isFinite(item.heading)) details.push("向き " + Math.round(item.heading) + "°");
+      detail.textContent = details.join(" · ");
+      info.append(title, detail);
+
+      const match = document.createElement("small");
+      if (Number.isFinite(item.visualMatches)) {
+        match.textContent = "ORB特徴点一致 " + item.visualMatches + "件 · 類似指標 " + item.visualSimilarity + "%";
+      } else {
+        match.textContent = item.visualError
+          ? "画像の画素比較は不可: " + item.visualError
+          : "画像の特徴点比較結果なし";
+      }
+      info.append(match);
+      card.append(link, info);
+      street.append(card);
+    });
+  }
 }
 
 function renderCandidates(results) {
@@ -532,7 +577,7 @@ function renderCandidates(results) {
     const score = document.createElement("div");
     score.className = "score";
     const corroborationPoints = item.evidence
-      ? item.evidence.mapNamePoints + item.evidence.commonsGpsPoints
+      ? item.evidence.mapNamePoints + item.evidence.commonsGpsPoints + (item.evidence.streetViewPoints || 0)
       : 0;
     score.textContent = corroborationPoints > 0
       ? "追加根拠 +" + corroborationPoints
