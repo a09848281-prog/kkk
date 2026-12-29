@@ -27,7 +27,7 @@
       <div class="eyebrow">CLIENT-SIDE VISUAL RESEARCH</div>
       <h1>写真の特徴を、<span>ブラウザ内で解析。</span></h1>
       <p>GeoCLIPの複数領域推論で世界10万地点を照合し、OCR・公開画像・地図データで候補を追加検証します。写真本体は外部へ送信しません。</p>
-      <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 選択した写真の内容を外部サーバーへ送信しません。GeoCLIPモデルとGPS座標ギャラリーは必要に応じてダウンロードします。</span></div>
+      <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 写真本体は外部送信しません。OCR検索語をWikimedia Commonsへ、推定候補座標をOpenStreetMapへ照会します。</span></div>
     </section>
 
     <section class="workspace">
@@ -86,7 +86,7 @@
           <div class="detail-title">画像解析エンジン</div>
           <div class="engine-row"><span>OpenCV ORB</span><b id="opencvStatus">未読込</b></div>
           <div class="engine-row"><span>GeoCLIP</span><b id="dinoStatus">未読込</b></div>
-          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4 / 5 crop）</b></div>
+          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4 / 最大5クロップ）</b></div>
         </div>
       </div>
     </section>
