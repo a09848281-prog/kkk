@@ -120,11 +120,25 @@ async function loadOpenCV() {
     script.async = true;
     script.src = "https://docs.opencv.org/4.x/opencv.js";
     const started = Date.now();
+    let promiseHandled = false;
     const timer = window.setInterval(() => {
       const cv = window.cv;
       if (cv?.Mat && cv?.ORB_create) {
         window.clearInterval(timer);
         resolve(cv);
+      } else if (cv instanceof Promise && !promiseHandled) {
+        promiseHandled = true;
+        cv.then((runtime) => {
+          const ready = runtime?.Mat ? runtime : window.cv;
+          if (ready?.Mat && ready?.ORB_create) {
+            window.cv = ready;
+            window.clearInterval(timer);
+            resolve(ready);
+          }
+        }).catch((error) => {
+          window.clearInterval(timer);
+          reject(error);
+        });
       } else if (Date.now() - started > 45000) {
         window.clearInterval(timer);
         reject(new Error("OpenCV.jsのWASM初期化がタイムアウトしました。"));
