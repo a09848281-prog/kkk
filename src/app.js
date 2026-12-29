@@ -1,7 +1,7 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.6.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.6.0";
-import { loadLandmarks, loadGeoClipModels, locateImageWorldwide, haversineDistanceKm } from "./landmark-engine.js?v=0.6.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.6.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.7.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.7.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.7.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.7.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -119,7 +119,7 @@ function handleFile(file) {
   setMetric("gpsMetric", "未解析");
   setMetric("opencvStatus", "未読込");
   resetMetadataPanel();
-  candidateResults.textContent = "「世界規模で位置を推定」を押すと、世界100,000地点のGPS候補をGeoCLIPで照合します。";
+  candidateResults.textContent = "「世界規模で位置を推定」を押すと、日本の陸地内だけをGeoCLIPで照合します。";
   candidateResults.className = "candidate-list empty-state";
   state.sceneEvidence = null;
   resetSceneEvidence();
@@ -254,7 +254,7 @@ async function runOrb() {
     window.setTimeout(clearProgress, 5000);
   } catch (error) {
     setMetric("opencvStatus", "解析エラー");
-    setProgress(0, "ORB解析に失敗しました。OpenCVと代替エンジンの詳細:");
+    setProgress(0, "ORB解析に失敗しました。画素変換と代替エンジンの詳細:");
     progressBytes.textContent = error.message || String(error);
     toast(error.message || "OpenCV解析に失敗しました。");
   } finally {
@@ -303,7 +303,7 @@ async function loadAiModel() {
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
     setProgress(100, "GeoCLIP / Q4 / WASM 準備完了", "画像モデル＋GPSモデル。GPSギャラリーは位置推定時に取得します。");
-    toast("GeoCLIPの世界規模位置推定モデルを読み込みました。");
+    toast("GeoCLIP日本国内位置推定モデルを読み込みました。");
     window.setTimeout(clearProgress, 3500);
   } catch (error) {
     state.geoReady = false;
@@ -506,21 +506,22 @@ async function compareLandmarks() {
   if (!state.file) return;
   setBusy(compareButton, true, "世界中の位置を計算中…");
   setBusy(loadDinoButton, true, "AI処理中…");
-  candidateResults.textContent = "GeoCLIPの複数領域AIで世界10万地点を照合しています…";
+  candidateResults.textContent = "GeoCLIPで日本国内の陸地だけを対象に3段階で照合しています…";
   candidateResults.className = "candidate-list empty-state";
   resetSceneEvidence();
-  setProgress(2, "世界規模の位置推定を開始…");
+  setProgress(2, "日本国内の位置推定を開始…");
 
   try {
     if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
     setProgress(5, "EXIF / XMP / IPTCメタデータを確認中…");
     await ensureMetadataParsed();
-    const results = await locateImageWorldwide(state.analysis.canvas, state.landmarks, (info) => {
-      if (info.status === "matching" && Number.isFinite(info.index)) {
-        const percent = 12 + (info.index / Math.max(1, info.count)) * 70;
-        setProgress(percent, info.message || "世界のGPS候補を計算中…");
+    const results = await locateImageJapan(state.analysis.canvas, state.landmarks, (info) => {
+      if (info.status === "matching" && Number.isFinite(info.progress)) {
+        setProgress(info.progress, info.message || "日本国内の座標候補を照合中…");
       } else if (info.status === "analysis") {
-        setProgress(10, info.message || "画像の特徴を解析中…");
+        setProgress(6, info.message || "画像の特徴を解析中…");
+      } else if (info.status === "gallery") {
+        setProgress(7, info.message || "日本の陸地境界を確認中…");
       } else {
         handleModelProgress(info);
       }
@@ -566,12 +567,12 @@ async function compareLandmarks() {
         + " · 写真本体は送信していません。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
-    toast("AI位置推定と追加のOCR・画像・地図照合が完了しました。");
+    toast("日本国内AI位置推定とOCR・公開画像・地図照合が完了しました。");
     window.setTimeout(clearProgress, 8000);
   } catch (error) {
     candidateResults.textContent = error.message || "位置推定に失敗しました。";
     candidateResults.className = "candidate-list empty-state";
-    setProgress(0, "GeoCLIP位置推定に失敗しました。", error.message || String(error));
+    setProgress(0, "日本国内GeoCLIP位置推定に失敗しました。", error.message || String(error));
     toast(error.message || "位置推定に失敗しました。");
   } finally {
     setBusy(compareButton, false);
@@ -613,7 +614,7 @@ async function initMap() {
     zoomControl: true,
     scrollWheelZoom: true,
     maxZoom: 19
-  }).setView([36.2, 138.0], 5);
+  }).setView([36.5, 138.0], 5);
 
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     minZoom: 1,
@@ -652,7 +653,7 @@ function updateMap(items) {
         + escapeHtml(item.region)
         + (Number.isFinite(item.geoClipOriginalRank)
           ? "<br><small>GeoCLIP元順位 #" + item.geoClipOriginalRank + "</small>" : "")
-        + "<br><small>GeoCLIP GPSギャラリーと追加根拠の統合順位です。正確な撮影GPSではありません。</small>"
+        + "<br><small>日本国内の陸地内で再探索したGeoCLIP候補です。正確な撮影GPSではありません。</small>"
       : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
 
     const marker = window.L.marker([item.lat, item.lon], icon ? { icon } : {}).bindPopup(popup);
@@ -664,7 +665,7 @@ function updateMap(items) {
   if (hasRankedCandidates) {
     const top = items[0];
     summary.classList.remove("hidden");
-    $("mapCandidateTitle").textContent = "統合 第1候補: " + top.name;
+    $("mapCandidateTitle").textContent = "日本国内 第1候補: " + top.name;
     $("mapCandidateDetail").textContent =
       top.lat.toFixed(5) + ", " + top.lon.toFixed(5) + " · " + top.region;
     state.map.setView([top.lat, top.lon], 10);
@@ -672,7 +673,7 @@ function updateMap(items) {
     summary.classList.add("hidden");
     $("mapCandidateTitle").textContent = "—";
     $("mapCandidateDetail").textContent = "—";
-    state.map.setView([36.2, 138.0], 5);
+    state.map.setView([36.5, 138.0], 5);
   }
 }
 
