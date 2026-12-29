@@ -89,7 +89,7 @@ for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine incl
 const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
-  "summarizeOsmFeatures","commons.wikimedia.org","overpass-api.de",
+  "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
   "eng+jpn","FAST + BRIEF"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
