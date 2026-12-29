@@ -149,7 +149,7 @@ try {
   const predictionCount = await page.locator("#candidateResults .candidate").count();
   const firstPrediction = await page.locator("#candidateResults .candidate").first().innerText();
   assert.equal(predictionCount, 10);
-  assert.match(firstPrediction, /座標候補|周辺/);
+  assert.match(firstPrediction, /日本国内候補|周辺/);
   assert.match(firstPrediction, /-?\d+\.\d{5}/);
 
 
@@ -159,7 +159,7 @@ try {
     dimensions,
     orbStatus,
     aiStatus,
-    predictions: predictionCount, firstPrediction
+    predictions: predictionCount, firstPrediction, searchMode: "Japan-only coarse-to-fine"
   });
 } finally {
   await browser.close();
