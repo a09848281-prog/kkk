@@ -41,7 +41,7 @@ const importantIds = [
   "metadataState","metadataRows","showExifGpsButton","gpsCoordinateText",
   "progressWrap","progressBar","progressText","progressBytes",
   "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
-  "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence",
+  "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence","streetViewMatches",
   "toast","runtimeStatus"
 ];
 for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
@@ -54,7 +54,7 @@ for (const importPath of localImports) {
 }
 
 const requiredAppTokens = [
-  "parsePhotoMetadata","ensureMetadataParsed","locateImageJapan","haversineDistanceKm","analyzeImageFile","runOrbDetection","loadGeoClipModels",
+  "parsePhotoMetadata","ensureMetadataParsed","locateImageJapan","haversineDistanceKm","analyzeImageFile","runOrbDetection","loadGeoClipModels","yieldToBrowser","predictionRunning",
   "handleModelProgress","renderMetadata",
   "renderCandidates","updateMap","toggleExifGps","clearPhoto","initMap",
   "setBusy","setProgress","clearProgress","formatBytes","focusCandidate",
@@ -91,7 +91,7 @@ const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
   "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
-  "eng+jpn","FAST + BRIEF"
+  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
@@ -134,6 +134,10 @@ verify(ai.includes("const limit") && ai.includes("slice(0, limit)"), "test mode 
 verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
 verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
+verify(ai.includes("BATCH_SIZE = 256"), "mobile inference batch size is reduced");
+verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to the browser");
+verify(ai.includes("selectSpatiallyDistinct(coarse, 14"), "coarse-to-regional seed count is bounded");
+verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed count is bounded");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(existsSync(resolve(root, "src/image-normalizer.js")), "image normalization module exists");
 for (const token of ["identifyImageFile","detectSignature","normalizeImageFile","heic2any","UTIF","@jsquash/avif","MAX_FILE_BYTES","image/jpeg"]) {
@@ -143,6 +147,7 @@ verify(workflows.includes("node --check src/app.js"), "CI validates app syntax")
 verify(workflows.includes("node --check src/image-normalizer.js"), "CI validates image normalizer syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");
+verify(workflows.includes("node --check src/osint-engine.js"), "CI validates OSINT engine syntax");
 verify(packageJson.scripts?.test?.includes("tests/unit.mjs"), "npm test runs unit tests");
 verify(packageJson.scripts?.test?.includes("tests/audit-100.mjs"), "npm test runs 100-point audit");
 verify(workflows.includes("npm test"), "CI invokes the project test script");
