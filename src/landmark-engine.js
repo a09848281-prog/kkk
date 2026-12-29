@@ -6,27 +6,45 @@ export async function loadLandmarks() {
   return response.json();
 }
 
+function toProgressInfo(info) {
+  return {
+    status: info?.status || "loading",
+    file: info?.file || "",
+    name: info?.name || "",
+    progress: Number.isFinite(info?.progress) ? info.progress : null,
+    loaded: Number.isFinite(info?.loaded) ? info.loaded : null,
+    total: Number.isFinite(info?.total) ? info.total : null
+  };
+}
+
 export async function loadDinoModel(onProgress = () => {}) {
   if (extractorPromise) return extractorPromise;
+
   extractorPromise = (async () => {
-    onProgress("Transformers.jsを読み込み中…");
-    const { pipeline, env } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2");
+    onProgress({ status: "runtime", message: "Transformers.js 3.8.1を読み込み中…" });
+    const { pipeline, env } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
     env.allowRemoteModels = true;
     env.allowLocalModels = false;
     env.useBrowserCache = true;
     env.backends.onnx.wasm.numThreads = 1;
-    onProgress("DINOv2-smallの量子化ONNXモデルを準備中…");
+
+    onProgress({ status: "runtime", message: "DINOv2-small / ONNX WASM を準備中…" });
     const extractor = await pipeline(
       "image-feature-extraction",
       "Xenova/dinov2-small",
-      { device: "wasm", dtype: "q8" }
+      {
+        device: "wasm",
+        dtype: "q8",
+        progress_callback: (info) => onProgress(toProgressInfo(info))
+      }
     );
-    onProgress("WASM AIモデルの準備が完了しました。");
+    onProgress({ status: "ready", message: "DINOv2-smallの読み込みが完了しました。" });
     return extractor;
   })().catch((error) => {
     extractorPromise = null;
     throw error;
   });
+
   return extractorPromise;
 }
 
@@ -54,10 +72,19 @@ function cosineSimilarity(a, b) {
 async function findCommonsThumbnail(query) {
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
-    action: "query", format: "json", formatversion: "2", origin: "*",
-    generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8",
-    prop: "imageinfo", iiprop: "url", iiurlwidth: "480"
+    action: "query",
+    format: "json",
+    formatversion: "2",
+    origin: "*",
+    generator: "search",
+    gsrsearch: query,
+    gsrnamespace: "6",
+    gsrlimit: "8",
+    prop: "imageinfo",
+    iiprop: "url",
+    iiurlwidth: "480"
   }).toString();
+
   const response = await fetch(url);
   if (!response.ok) throw new Error("Wikimedia Commonsの検索に失敗しました。");
   const json = await response.json();
@@ -79,13 +106,21 @@ export async function compareAgainstPublicLandmarks(file, landmarks, onProgress 
   if (!file) throw new Error("比較する写真を選択してください。");
   const extractor = await loadDinoModel(onProgress);
   const sourceUrl = URL.createObjectURL(file);
+
   try {
-    onProgress("アップロード写真の特徴を抽出中…");
+    onProgress({ status: "analysis", message: "選択した写真の特徴を抽出中…" });
     const sourceVector = await extractVector(extractor, sourceUrl);
     const results = [];
+
     for (let i = 0; i < landmarks.length; i++) {
       const landmark = landmarks[i];
-      onProgress("公開参照画像を照合中… " + (i + 1) + " / " + landmarks.length);
+      onProgress({
+        status: "matching",
+        index: i + 1,
+        count: landmarks.length,
+        message: "公開参照画像を照合中… " + (i + 1) + " / " + landmarks.length
+      });
+
       let objectUrl;
       try {
         const reference = await findCommonsThumbnail(landmark.query);
@@ -93,7 +128,10 @@ export async function compareAgainstPublicLandmarks(file, landmarks, onProgress 
         const vector = await extractVector(extractor, objectUrl);
         const cosine = cosineSimilarity(sourceVector, vector);
         results.push({
-          ...landmark, imageUrl: reference.url, imageTitle: reference.title, cosine,
+          ...landmark,
+          imageUrl: reference.url,
+          imageTitle: reference.title,
+          cosine,
           similarity: Math.max(0, Math.min(100, Math.round(cosine * 100)))
         });
       } catch (error) {
@@ -102,7 +140,9 @@ export async function compareAgainstPublicLandmarks(file, landmarks, onProgress 
         if (objectUrl) URL.revokeObjectURL(objectUrl);
       }
     }
-    return results.filter((item) => Number.isFinite(item.similarity))
+
+    return results
+      .filter((item) => Number.isFinite(item.similarity))
       .sort((a, b) => b.cosine - a.cosine);
   } finally {
     URL.revokeObjectURL(sourceUrl);
