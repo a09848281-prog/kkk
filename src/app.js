@@ -1,6 +1,6 @@
 import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.5.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.5.0";
-import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.5.0";
+import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";\nimport { analyzeSceneEvidence } from "./osint-engine.js?v=0.6.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -296,6 +296,118 @@ async function loadAiModel() {
   }
 }
 
+function resetSceneEvidence() {
+  const status = $("sceneEvidenceStatus");
+  if (status) status.textContent = "位置推定後にOCR・公開画像・地図データを照合します。";
+  const ocr = $("ocrResult");
+  if (ocr) ocr.textContent = "未解析";
+  const commons = $("commonsMatches");
+  if (commons) commons.replaceChildren();
+  const osm = $("mapEvidence");
+  if (osm) osm.replaceChildren();
+}
+
+function renderSceneEvidence(evidence) {
+  if (!evidence) return;
+  const ocr = $("ocrResult");
+  const text = String(evidence.ocr?.text || "").trim();
+  const phrases = evidence.ocr?.phrases || [];
+  if (ocr) ocr.textContent = text
+    ? text.slice(0, 1600) + (text.length > 1600 ? "…" : "")
+    : "読める文字はありませんでした。看板が小さい・ぼけている・写っていない場合はOCR結果が空になります。";
+
+  const status = $("sceneEvidenceStatus");
+  if (status) {
+    const parts = [];
+    parts.push("OCR " + (text ? "完了" : "文字なし"));
+    parts.push("Commons " + (evidence.commons?.length || 0) + "件");
+    parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
+    status.textContent = parts.join(" · ") + (evidence.warnings?.length ? " · 一部機能は利用不可" : " · 完了");
+  }
+
+  const commons = $("commonsMatches");
+  commons.replaceChildren();
+  if (!evidence.commons?.length) {
+    commons.textContent = "文字や名所名に一致する公開参照画像は見つかりませんでした。";
+  } else {
+    evidence.commons.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "reference-card";
+      const link = document.createElement("a");
+      link.href = item.pageUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = "Wikimedia Commonsの原本ページを開く";
+      const image = document.createElement("img");
+      image.src = item.thumbUrl;
+      image.alt = item.title;
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      link.append(image);
+      const info = document.createElement("div");
+      const title = document.createElement("b");
+      title.textContent = item.title;
+      const detail = document.createElement("small");
+      const matchText = Number.isFinite(item.visualMatches)
+        ? "FAST+BRIEF一致 " + item.visualMatches + "件 · 類似度指標 " + item.visualSimilarity + "%"
+        : "文字検索一致（画像比較不可）";
+      detail.textContent = matchText + (item.license ? " · " + item.license : "");
+      info.append(title, detail);
+      if (item.artist) {
+        const artist = document.createElement("small");
+        artist.textContent = "作者: " + item.artist;
+        info.append(artist);
+      }
+      if (Number.isFinite(item.latitude) && Number.isFinite(item.longitude)) {
+        const gps = document.createElement("small");
+        gps.textContent = "公開画像のGPSメタデータ: " + item.latitude.toFixed(5) + ", " + item.longitude.toFixed(5);
+        info.append(gps);
+      }
+      card.append(link, info);
+      commons.append(card);
+    });
+  }
+
+  const osm = $("mapEvidence");
+  osm.replaceChildren();
+  if (!evidence.osm?.length) {
+    osm.textContent = "地図の周辺特徴データは取得できませんでした。";
+  } else {
+    evidence.osm.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "evidence-row";
+      const title = document.createElement("b");
+      title.textContent = "GeoCLIP候補 #" + item.rank + " 周辺";
+      const detail = document.createElement("span");
+      detail.textContent = [
+        "道路 " + item.roads,
+        "建物 " + item.buildings,
+        "水辺 " + item.water,
+        "山・地形 " + item.terrain,
+        "名所・施設 " + item.landmarks
+      ].join(" / ");
+      card.append(title, detail);
+      if (item.textMatches?.length) {
+        const matches = document.createElement("small");
+        matches.textContent = "OCR文字と地図名が一致: " + item.textMatches.map((x) => x.name).join("、");
+        card.append(matches);
+      }
+      if (item.nearest?.length) {
+        const nearest = document.createElement("small");
+        nearest.textContent = "周辺の地図要素: " + item.nearest.slice(0, 5)
+          .map((x) => x.name + " (" + Math.round(x.distanceKm * 1000) + "m)").join("、");
+        card.append(nearest);
+      }
+      if (item.warning) {
+        const warning = document.createElement("small");
+        warning.textContent = "API情報: " + item.warning;
+        card.append(warning);
+      }
+      osm.append(card);
+    });
+  }
+}
+
 function renderCandidates(results) {
   candidateResults.replaceChildren();
   candidateResults.className = "candidate-list";
@@ -351,29 +463,53 @@ async function compareLandmarks() {
   if (!state.file) return;
   setBusy(compareButton, true, "世界中の位置を計算中…");
   setBusy(loadDinoButton, true, "AI処理中…");
-  candidateResults.textContent = "GeoCLIPで写真を解析し、世界10万地点のGPS候補と照合しています。";
+  candidateResults.textContent = "GeoCLIPの複数領域AIで世界10万地点を照合しています…";
   candidateResults.className = "candidate-list empty-state";
+  resetSceneEvidence();
   setProgress(2, "世界規模の位置推定を開始…");
 
   try {
-    const results = await locateImageWorldwide(state.file, state.landmarks, (info) => {
+    if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
+    const results = await locateImageWorldwide(state.analysis.canvas, state.landmarks, (info) => {
       if (info.status === "matching" && Number.isFinite(info.index)) {
-        const percent = 12 + (info.index / Math.max(1, info.count)) * 82;
+        const percent = 12 + (info.index / Math.max(1, info.count)) * 70;
         setProgress(percent, info.message || "世界のGPS候補を計算中…");
       } else if (info.status === "analysis") {
-        setProgress(10, info.message);
+        setProgress(10, info.message || "画像の特徴を解析中…");
       } else {
         handleModelProgress(info);
       }
-    }, { topK: 10 });
+    }, { topK: 10, multiCrop: true });
 
+    // Keep GeoCLIP results even when optional public-data corroboration is offline.
     renderCandidates(results);
     updateMap(results);
-    setProgress(100, "世界規模の位置推定が完了しました。順位は撮影位置の確定値ではありません。");
+    setProgress(84, "追加検証: OCR・公開画像類似検索・地図特徴を照合しています…");
+    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 3), (info) => {
+      if (info.status === "ocr-progress" && Number.isFinite(info.progress)) {
+        setProgress(84 + info.progress * 0.04, info.message);
+      } else if (info.status === "osm" || info.status === "commons" || info.status === "visual-search") {
+        setProgress(88, info.message);
+      } else if (info.message) {
+        setProgress(90, info.message);
+      }
+    });
+    state.sceneEvidence = evidence;
+    renderSceneEvidence(evidence);
+    for (const item of results) {
+      item.osmEvidence = evidence.osm.find((entry) => entry.candidateId === item.id) || null;
+    }
+    renderCandidates(results);
+    updateMap(results);
+    const evidenceCount = (evidence.ocr?.phrases?.length || 0)
+      + (evidence.commons?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0)
+      + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0);
+    setProgress(100, "4方式の照合が完了しました。候補は推定であり、確定位置ではありません。",
+      "追加根拠 " + evidenceCount + "件 · 画像は外部送信していません。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
-    toast("GeoCLIPのGPS候補を10件算出しました。");
-    window.setTimeout(clearProgress, 4500);
+    toast("AI位置推定と追加のOCR・画像・地図照合が完了しました。");
+    window.setTimeout(clearProgress, 8000);
   } catch (error) {
     candidateResults.textContent = error.message || "位置推定に失敗しました。";
     candidateResults.className = "candidate-list empty-state";
