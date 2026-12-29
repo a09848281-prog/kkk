@@ -79,7 +79,7 @@ const requiredAiTokens = [
   "model_file_name: \"vision_model\"","model_file_name: \"location_model\"",
   "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
   "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
-  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm","assessPhotoInformation","extractGeoClipImageEmbedding",
+  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm","assessPhotoInformation","extractGeoClipImageEmbedding","loadDinoVprModel","poolDinoVprFeatures","extractDinoVprEmbedding",
   "RawImage.fromCanvas","rawImageFromCanvas","createMultiCropCanvases","multiCrop",
   "isJapanCoordinate","isJapanLandCoordinate","createJapanRefinementGrid",
   "全国粗探索","地域再探索","詳細再探索","JAPAN_BOUNDS",
@@ -91,7 +91,7 @@ const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
   "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
-  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","measureImageTextSignal","geoclipImageSimilarity","reverseBestIndex"
+  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","measureImageTextSignal","geoclipImageSimilarity","dinoImageSimilarity","reverseBestIndex"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
@@ -141,7 +141,8 @@ verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to 
 verify(ai.includes("selectSpatiallyDistinct(coarse, 14"), "coarse-to-regional seed count is bounded");
 verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed count is bounded");
 verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
-verify(osint.includes("geoclipImageSimilarity >= 0.84"), "street imagery requires high semantic similarity");
+verify(osint.includes("geoclipImageSimilarity >= 0.84"), "street imagery requires high GeoCLIP similarity");
+verify(osint.includes("dinoImageSimilarity >= 0.78"), "street imagery requires independent DINOv2 similarity");
 verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(existsSync(resolve(root, "src/image-normalizer.js")), "image normalization module exists");
