@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.2.1">
+  <link rel="stylesheet" href="./styles.css?v=0.3.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.2.1"></script>
+  <script type="module" src="./src/app.js?v=0.3.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.2.1</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.3.0</span></div>
   </header>
 
   <main class="layout">
@@ -50,7 +50,7 @@
           <button class="button primary" id="analyzeButton" type="button" disabled>画像をローカル解析</button>
           <button class="button secondary" id="orbButton" type="button" disabled>ORB特徴点解析</button>
         </div>
-        <p class="microcopy">ORBはOpenCV.jsのWASM版を必要時に3つのCDNから順に読み込みます。外部へ写真を送信せずに特徴点数を計測します。</p>
+        <p class="microcopy">ORBはOpenCV.jsをES Moduleとして先に読み込み、失敗時は別CDNとJavaScript FAST + BRIEFへ切り替えます。写真は外部送信しません。</p>
       </div>
 
       <div class="panel results-panel">
@@ -98,7 +98,7 @@
       </div>
       <div class="ai-description">
         <div><b>DINOv2-small 画像特徴抽出</b><p>画像を特徴ベクトルに変換し、公開ランドマークの参照画像と比較します。位置座標を直接予測するモデルではありません。</p></div>
-        <div class="model-size"><strong>約221 MB</strong><small>モデルリポジトリ全体の目安</small></div>
+        <div class="model-size"><strong>約25 MB（q8）</strong><small>量子化済み重みの目安</small></div>
       </div>
       <div class="button-row">
         <button class="button secondary" id="loadDinoButton" type="button" disabled>WASM AIモデルを読み込む</button>
