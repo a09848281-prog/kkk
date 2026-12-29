@@ -649,8 +649,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     .filter(([lat, lon]) => isJapanLandCoordinate(lat, lon, landPolygons))
     .map(([lat, lon]) => ({ lat, lon, stage: "全国粗探索" }));
 
-  if (japanCoordinates.length < 8) {
-    throw new Error("GeoCLIP GPSギャラリー内の日本国内候補が少なすぎます（"
+  if (japanCoordinates.length < 1) {
+    throw new Error("GeoCLIP GPSギャラリー内に日本の陸地候補がありません（"
       + japanCoordinates.length + "地点）。日本の陸地データとGPSギャラリーを取得できたか確認してください。");
   }
 
