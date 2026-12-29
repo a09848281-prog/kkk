@@ -38,7 +38,8 @@ async function checkAsync(name, fn) {
 check("OCR text is converted to safe short search phrases", () => {
   const phrases = extractOcrSearchPhrases("京都駅\nKYOTO STATION\nTEL 09012345678");
   assert.ok(phrases.includes("京都駅"));
-  assert.ok(phrases.includes("KYOTO STATION"));\n  assert.ok(!phrases.some((phrase) => /09012345678/.test(phrase)));
+  assert.ok(phrases.includes("KYOTO STATION"));
+  assert.ok(!phrases.some((phrase) => /09012345678/.test(phrase)));
   assert.ok(!phrases.includes("09012345678"));
 });
 check("FAST-BRIEF descriptor matcher recognizes identical binary features", () => {
