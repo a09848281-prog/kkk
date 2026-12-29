@@ -13,7 +13,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.9.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetch(new URL("../data/landmarks.json?v=0.10.0", import.meta.url), { cache: "no-cache" });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
@@ -167,7 +167,48 @@ export async function loadGeoClipModels(onProgress = () => {}) {
   return geoModelsPromise;
 }
 
-export function normalizeEmbedding(values) {
+export export function assessPhotoInformation(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) {
+    return { usable: false, reason: "画像なし", lumaStdDev: 0, edgeDensity: 0 };
+  }
+  const sample = document.createElement("canvas");
+  sample.width = 96;
+  sample.height = 96;
+  const context = sample.getContext("2d", { willReadFrequently: true });
+  if (!context) return { usable: true, reason: "Canvas検査不可", lumaStdDev: 0, edgeDensity: 1 };
+  context.drawImage(canvas, 0, 0, 96, 96);
+  const rgba = context.getImageData(0, 0, 96, 96).data;
+  const gray = new Uint8Array(96 * 96);
+  let sum = 0;
+  for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel++) {
+    const value = Math.round(0.299 * rgba[index] + 0.587 * rgba[index + 1] + 0.114 * rgba[index + 2]);
+    gray[pixel] = value;
+    sum += value;
+  }
+  const mean = sum / gray.length;
+  let variance = 0, edgeCount = 0, count = 0;
+  for (let y = 1; y < 95; y++) {
+    for (let x = 1; x < 95; x++) {
+      const index = y * 96 + x;
+      const dx = Math.abs(gray[index + 1] - gray[index - 1]);
+      const dy = Math.abs(gray[index + 96] - gray[index - 96]);
+      if (dx + dy > 54) edgeCount++;
+      count++;
+    }
+  }
+  for (const value of gray) variance += (value - mean) ** 2;
+  const lumaStdDev = Math.sqrt(variance / gray.length);
+  const edgeDensity = edgeCount / Math.max(1, count);
+  const usable = lumaStdDev >= 7.5 && edgeDensity >= 0.008;
+  return {
+    usable,
+    reason: usable ? "視覚情報あり" : "ほぼ単色、ぼけ、または低情報画像",
+    lumaStdDev: Number(lumaStdDev.toFixed(2)),
+    edgeDensity: Number(edgeDensity.toFixed(4))
+  };
+}
+
+function normalizeEmbedding(values) {
   if (!values || typeof values.length !== "number" || values.length === 0) {
     throw new Error("AI特徴ベクトルが空です。");
   }
@@ -344,7 +385,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.9.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.10.0", import.meta.url);
     const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
       "日本の陸地境界データ取得が45秒でタイムアウトしました。");
     if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
@@ -509,6 +550,13 @@ async function embedRawImage(models, input, label = "写真") {
   }
 }
 
+export async function extractGeoClipImageEmbedding(models, canvas) {
+  if (!models || !canvas || typeof canvas.getContext !== "function") {
+    throw new TypeError("GeoCLIP画像比較に必要なモデルまたはCanvasがありません。");
+  }
+  return embedRawImage(models, canvas, "公開参照画像");
+}
+
 async function imageEmbedding(models, imageInput, onProgress = () => {}, options = {}) {
   const isCanvas = imageInput && typeof imageInput.getContext === "function";
   const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
@@ -660,6 +708,13 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
   if (!isCanvas && !isBlob) throw new TypeError("位置推定する写真のCanvasまたはBlobを指定してください。");
 
+  if (isCanvas) {
+    const signal = assessPhotoInformation(imageInput);
+    if (!signal.usable) {
+      throw new Error("この写真は単色・強いぼけ・情報不足の可能性があり、信頼できる位置候補を作れません。文字・道路・建物・山並みなどが写った写真を使ってください。");
+    }
+  }
+
   const models = await loadGeoClipModels(onProgress);
   progress(onProgress, "analysis", "画像を画素データから直接読み取り、GeoCLIP特徴を抽出中…");
   const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
@@ -733,7 +788,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   const results = selected.map((candidate, index) => {
     const nearest = nearestLandmark(candidate.lat, candidate.lon, japanLandmarks);
     const nearestDistance = nearest?.distanceKm ?? Infinity;
-    const name = nearest && nearestDistance <= 25
+    const name = nearest && nearestDistance <= 5
       ? nearest.name + "周辺"
       : "日本国内候補 #" + (index + 1);
     const stageLabel = candidate.stage === "詳細再探索" ? "詳細再探索"
@@ -742,7 +797,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
       id: "japan-" + index + "-" + candidate.lat.toFixed(5) + "-" + candidate.lon.toFixed(5),
       name,
       region: "日本国内 · " + stageLabel
-        + (nearest && nearestDistance <= 25 ? " · 最寄り名所 約" + nearestDistance.toFixed(1) + " km" : ""),
+        + (nearest && nearestDistance <= 25 ? " · 最寄りの公開ランドマーク " + nearestDistance.toFixed(1) + " km" : ""),
       lat: candidate.lat,
       lon: candidate.lon,
       geoCandidate: true,
