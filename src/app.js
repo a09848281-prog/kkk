@@ -1,7 +1,7 @@
 import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.5.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.5.0";
 import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";
-import { analyzeSceneEvidence } from "./osint-engine.js?v=0.6.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.6.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -505,16 +505,15 @@ async function compareLandmarks() {
     });
     state.sceneEvidence = evidence;
     renderSceneEvidence(evidence);
-    for (const item of results) {
-      item.osmEvidence = evidence.osm.find((entry) => entry.candidateId === item.id) || null;
-    }
-    renderCandidates(results);
-    updateMap(results);
+    const fusedResults = fuseLocationEvidence(results, evidence);
+    renderCandidates(fusedResults);
+    updateMap(fusedResults);
     const evidenceCount = (evidence.ocr?.phrases?.length || 0)
       + (evidence.commons?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0)
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0);
     setProgress(100, "4方式の照合が完了しました。候補は推定であり、確定位置ではありません。",
-      "追加根拠 " + evidenceCount + "件 · 画像は外部送信していません。");
+      "追加根拠 " + evidenceCount + "件 · 第1候補の加点 " + (fusedResults[0]?.evidence?.combinedEvidencePoints || 0)
+        + " · 写真本体は送信していません。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
     toast("AI位置推定と追加のOCR・画像・地図照合が完了しました。");
