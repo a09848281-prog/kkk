@@ -1,4 +1,4 @@
-# NOVA GEO INTELLIGENCE v0.7.0
+# NOVA GEO INTELLIGENCE v0.8.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
@@ -15,7 +15,10 @@ The active location workflow is restricted to Japanese land polygons. It does no
 
 ## Image decoding and ORB
 
-- Image decoding tries `createImageBitmap` first, then an HTMLImageElement URL backed by the local file Blob.
+- File format is detected from its binary signature first, then MIME type and extension. The actual image bytes take precedence when the filename or browser MIME type is wrong.
+- Every selected photo is normalized locally to JPEG for preview, Canvas analysis, ORB, and GeoCLIP. The original file remains separate for EXIF/XMP/IPTC parsing.
+- If native browser decoding fails, HEIC/HEIF uses heic2any, TIFF uses UTIF.js, and AVIF uses the jSquash/libavif WASM decoder. The app reports the detected format, conversion method, output dimensions, and MIME/extension mismatches.
+- Browser-native decoding is attempted first for formats the device already supports; HEIC/TIFF/AVIF fallback libraries are downloaded only when needed.
 - ORB uses `cv.matFromImageData` to create the OpenCV matrix from Canvas pixels. It falls back to `cv.imread` only for builds without the pixel-data API.
 - If OpenCV cannot initialize, FAST-9 + oriented BRIEF-256 remains available as a browser-side fallback.
 - GeoCLIP builds `RawImage` from the Canvas RGBA pixel buffer using the documented constructor, with a `fromCanvas` fallback for non-standard builds.
@@ -35,7 +38,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 - The selected photo pixels are analysed locally in the browser; the original photo is not uploaded.
 - EXIF, GPS, and OCR are processed locally. EXIF coordinates stay hidden unless explicitly revealed.
 - OCR place/name phrases are sent to Wikimedia Commons. The top Japan candidate coordinates are sent to public OpenStreetMap Overpass endpoints.
-- The model weights, 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, thumbnails, and map tiles are downloaded from their respective services.
+- The model weights, image conversion libraries (only when needed), 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, thumbnails, and map tiles are downloaded from their respective services. Original photo bytes remain in the browser and are not sent to conversion-library CDNs.
 - OCR query filtering excludes obvious telephone, email, and postal-address lines, but cannot guarantee that every sensitive string will be recognised and removed.
 - Use this prototype for public landmarks and general scene research, not to identify a private person's home, routine, or sensitive whereabouts.
 
