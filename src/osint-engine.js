@@ -2,6 +2,8 @@ import { makeFastBriefFallback } from "./wasm-engine.js?v=0.10.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
+  loadDinoVprModel,
+  extractDinoVprEmbedding,
   cosineSimilarity
 } from "./landmark-engine.js?v=0.10.0";
 
@@ -667,14 +669,22 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
 export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}) {
   if (!queryCanvas || !Array.isArray(photos) || !photos.length) return photos || [];
   const queryDescriptors = makeFastBriefFallback(queryCanvas, 320);
-  let models = null;
-  let queryVector = null;
+  let geoModels = null, geoQueryVector = null;
+  let dinoModel = null, dinoQueryVector = null;
+
   try {
-    // Reuse the GeoCLIP encoder already downloaded for prediction.
-    models = await loadGeoClipModels();
-    queryVector = await extractGeoClipImageEmbedding(models, queryCanvas);
+    geoModels = await loadGeoClipModels();
+    geoQueryVector = await extractGeoClipImageEmbedding(geoModels, queryCanvas);
   } catch (error) {
-    onProgress({ status: "streetview-warning", message: "道路画像のAI埋め込み比較は利用できません: " + (error?.message || String(error)) });
+    onProgress({ status: "streetview-warning", message: "GeoCLIP画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+  }
+  try {
+    dinoModel = await loadDinoVprModel((info) => {
+      if (info?.message) onProgress({ status: "streetview", message: info.message });
+    });
+    dinoQueryVector = await extractDinoVprEmbedding(dinoModel, queryCanvas);
+  } catch (error) {
+    onProgress({ status: "streetview-warning", message: "DINOv2画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
   }
 
   const ranked = [];
@@ -688,24 +698,37 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
         if (!photo.thumbUrl || photo.thumbUrl === photo.imageUrl) throw primaryError;
         comparisonCanvas = await canvasFromRemoteImage(photo.thumbUrl);
       }
+
       const referenceDescriptors = makeFastBriefFallback(comparisonCanvas, 320);
       const localScore = matchBinaryDescriptors(queryDescriptors, referenceDescriptors);
       let geoclipImageSimilarity = null;
-      let embeddingError = "";
-      if (models && queryVector) {
+      let dinoImageSimilarity = null;
+      const embeddingErrors = [];
+
+      if (geoModels && geoQueryVector) {
         try {
-          const referenceVector = await extractGeoClipImageEmbedding(models, comparisonCanvas);
-          geoclipImageSimilarity = cosineSimilarity(queryVector, referenceVector);
+          const referenceVector = await extractGeoClipImageEmbedding(geoModels, comparisonCanvas);
+          geoclipImageSimilarity = cosineSimilarity(geoQueryVector, referenceVector);
         } catch (error) {
-          embeddingError = error?.message || String(error);
+          embeddingErrors.push("GeoCLIP: " + (error?.message || String(error)));
         }
       }
+      if (dinoModel && dinoQueryVector) {
+        try {
+          const referenceVector = await extractDinoVprEmbedding(dinoModel, comparisonCanvas);
+          dinoImageSimilarity = cosineSimilarity(dinoQueryVector, referenceVector);
+        } catch (error) {
+          embeddingErrors.push("DINOv2: " + (error?.message || String(error)));
+        }
+      }
+
       ranked.push({
         ...photo,
         visualMatches: localScore.matches,
         visualSimilarity: localScore.similarity,
         geoclipImageSimilarity,
-        embeddingError
+        dinoImageSimilarity,
+        embeddingError: embeddingErrors.join(" / ")
       });
     } catch (error) {
       ranked.push({
@@ -713,21 +736,24 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
         visualMatches: null,
         visualSimilarity: null,
         geoclipImageSimilarity: null,
+        dinoImageSimilarity: null,
         visualError: error?.message || String(error)
       });
     }
     onProgress({
       status: "streetview",
-      message: "公開道路画像をORB＋GeoCLIP画像特徴で比較中… " + (index + 1) + " / " + photos.length
+      message: "公開道路画像をORB＋GeoCLIP＋DINOv2で比較中… " + (index + 1) + " / " + photos.length
     });
     await Promise.resolve();
   }
   return ranked.sort((a, b) =>
-    (b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1)
+    (b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1)
+      || (b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1)
       || (b.visualMatches ?? -1) - (a.visualMatches ?? -1)
       || a.distanceMeters - b.distanceMeters
   );
 }
+
 
 export function fuseLocationEvidence(candidates, evidence = {}) {
   const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
@@ -749,9 +775,10 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
       item.candidateId === candidate.id
       && Number.isFinite(item.visualMatches) && item.visualMatches >= 4
       && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
+      && Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78
     ).length;
-    // Street imagery contributes only when local keypoint and an independent
-    // GeoCLIP image embedding both agree. Coverage alone is not evidence.
+    // Street imagery contributes only when local keypoints and independent
+    // GeoCLIP + DINOv2 image embeddings all agree. Coverage alone is not evidence.
     const streetViewPoints = Math.min(2, streetVisualMatches) * 5;
     const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
     return {
