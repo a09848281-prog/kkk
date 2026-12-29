@@ -630,9 +630,11 @@ async function compareLandmarks() {
   resetSceneEvidence();
   setMetric("dinoStatus", state.geoReady ? "準備済み・推論中" : "初回モデル読込中");
   setProgress(1, "日本国内位置推定を開始しています…");
-  await yieldToBrowser();
+  fileInput.disabled = true;
+  $("clearPhoto").disabled = true;
 
   try {
+    await yieldToBrowser();
     if (!state.analysis) {
       setProgress(3, "① 画像を解析用サイズへ整えています…");
       await yieldToBrowser();
@@ -730,6 +732,8 @@ async function compareLandmarks() {
     toast("位置推定エラー: " + message);
   } finally {
     state.predictionRunning = false;
+    fileInput.disabled = false;
+    $("clearPhoto").disabled = false;
     setBusy(compareButton, false);
     setBusy(loadDinoButton, false);
   }
@@ -913,7 +917,13 @@ function clearPhoto() {
 }
 
 function bindEvents() {
-  fileInput.addEventListener("change", () => { void handleFile(fileInput.files?.[0]); });
+  fileInput.addEventListener("change", () => {
+    if (state.predictionRunning) {
+      toast("位置推定中は写真を変更できません。完了してから変更してください。");
+      return;
+    }
+    void handleFile(fileInput.files?.[0]);
+  });
   $("clearPhoto").addEventListener("click", clearPhoto);
   $("showExifGpsButton").addEventListener("click", toggleExifGps);
   analyzeButton.addEventListener("click", runImageAnalysis);
@@ -941,7 +951,10 @@ function bindEvents() {
     event.preventDefault();
     dropzone.classList.remove("dragover");
   }));
-  dropzone.addEventListener("drop", (event) => { void handleFile(event.dataTransfer?.files?.[0]); });
+  dropzone.addEventListener("drop", (event) => {
+    if (state.predictionRunning) return;
+    void handleFile(event.dataTransfer?.files?.[0]);
+  });
 }
 
 async function init() {
