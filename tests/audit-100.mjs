@@ -79,7 +79,9 @@ const requiredAiTokens = [
   "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
   "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
   "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",
-  "RawImage.fromCanvas","rawImageFromCanvas","createMultiCropCanvases","multiCrop",\n  "isJapanCoordinate","isJapanLandCoordinate","createJapanRefinementGrid",\n  "全国粗探索","地域再探索","詳細再探索","JAPAN_BOUNDS",
+  "RawImage.fromCanvas","rawImageFromCanvas","createMultiCropCanvases","multiCrop",
+  "isJapanCoordinate","isJapanLandCoordinate","createJapanRefinementGrid",
+  "全国粗探索","地域再探索","詳細再探索","JAPAN_BOUNDS",
   "normalizedRows","LOGIT_SCALE","coordinates_100K"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
@@ -101,7 +103,9 @@ const requiredMetadataTokens = [
 ];
 for (const token of requiredMetadataTokens) verify(meta.includes(token), "metadata parser includes " + token);
 
-verify(landmarks.length >= 25, "expanded public landmark data has at least twenty-five records");\nverify(japanLand.type === "FeatureCollection" && japanLand.features.length >= 40, "Japanese land polygon data includes prefecture geometry");\nverify(ai.includes("japan-land.json"), "Japan-only land boundary data is loaded before candidate scoring");
+verify(landmarks.length >= 25, "expanded public landmark data has at least twenty-five records");
+verify(japanLand.type === "FeatureCollection" && japanLand.features.length >= 40, "Japanese land polygon data includes prefecture geometry");
+verify(ai.includes("japan-land.json"), "Japan-only land boundary data is loaded before candidate scoring");
 verify(new Set(landmarks.map((x) => x.id)).size === landmarks.length, "landmark IDs are unique");
 for (const item of landmarks) {
   verify(typeof item.id === "string" && item.id.length > 0, "landmark ID is valid");
@@ -122,7 +126,8 @@ for (const token of requiredCssTokens) verify(css.includes(token), "style rule e
 verify(html.includes("WASM"), "UI specifies local WASM model inference");
 verify(html.includes("GeoCLIP"), "UI identifies the GeoCLIP geolocation model");
 verify(ai.includes("Xenova/geoclip-large-patch14"), "GeoCLIP worldwide geolocation model is selected");
-verify(ai.includes("coordinates.length"), "coordinate candidate list is evaluated");\nverify(app.includes("locateImageJapan"), "application calls Japan-only geolocation instead of worldwide mode");
+verify(ai.includes("coordinates.length"), "coordinate candidate list is evaluated");
+verify(app.includes("locateImageJapan"), "application calls Japan-only geolocation instead of worldwide mode");
 verify(ai.includes("maxGalleryEntries"), "test mode can limit coordinate candidate count");
 verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
