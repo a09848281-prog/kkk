@@ -59,12 +59,13 @@ check("Commons EXIF rational GPS coordinates accept arrays", () => {
   assert.ok(Math.abs(parseOptionalCoordinate([35, 40, 52.45], -90, 90) - 35.681236) < 0.00001);
 });
 
-check("Japan-only coordinate bounds accept Japanese islands and reject nearby countries", () => {
+check("Coarse Japan bounds include Japanese islands before exact polygon filtering", () => {
   assert.equal(isJapanCoordinate(35.68, 139.69), true);
   assert.equal(isJapanCoordinate(24.45, 123.0), true);
-  assert.equal(isJapanCoordinate(37.56, 126.98), false);
-  assert.equal(isJapanCoordinate(25.03, 121.56), false);
-  assert.equal(isJapanCoordinate(31.23, 121.47), false);
+  assert.equal(isJapanCoordinate(37.56, 126.98), true);
+  assert.equal(isJapanCoordinate(25.03, 121.56), true);
+  assert.equal(isJapanCoordinate(31.23, 121.47), true);
+  assert.equal(isJapanCoordinate(35.68, -120.0), false);
 });
 check("Japanese land polygon filter distinguishes land from nearby sea", () => {
   const polygons = [{
