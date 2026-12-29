@@ -333,7 +333,7 @@ function renderCandidates(results) {
 
 function focusCandidate(item) {
   if (!state.map || !item) return;
-  state.map.setView([item.lat, item.lon], Math.max(15, state.map.getZoom()), { animate: true });
+  state.map.setView([item.lat, item.lon], Math.max(16, state.map.getZoom()), { animate: true });
   const marker = state.candidateMarkers.get(item.id);
   if (marker) marker.openPopup();
 }
@@ -461,7 +461,7 @@ function updateMap(items) {
     $("mapCandidateTitle").textContent = "第1候補: " + top.name;
     $("mapCandidateDetail").textContent =
       top.region + " · 視覚類似度 " + top.similarity + " / 100（確率ではありません）";
-    state.map.setView([top.lat, top.lon], 15);
+    state.map.setView([top.lat, top.lon], 16);
   } else {
     summary.classList.add("hidden");
     $("mapCandidateTitle").textContent = "—";
@@ -501,7 +501,7 @@ function toggleExifGps() {
       + "<br><small>写真メタデータの座標です。外部には送信されません。</small>"
   );
   marker.addTo(state.gpsMarkerLayer);
-  state.map.setView([gps.latitude, gps.longitude], 16, { animate: true });
+  state.map.setView([gps.latitude, gps.longitude], 17, { animate: true });
   marker.openPopup();
 }
 
