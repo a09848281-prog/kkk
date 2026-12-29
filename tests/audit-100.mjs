@@ -53,7 +53,7 @@ const requiredAppTokens = [
   "compareAgainstPublicLandmarks","handleModelProgress","renderMetadata",
   "renderCandidates","updateMap","toggleExifGps","clearPhoto","initMap",
   "setBusy","setProgress","clearProgress","formatBytes","focusCandidate",
-  "createObjectURL","revokeObjectURL","AbortController"
+  "createObjectURL","revokeObjectURL","setTimeout"
 ];
 for (const token of requiredAppTokens) verify(app.includes(token), "app contains " + token);
 
