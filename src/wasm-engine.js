@@ -97,6 +97,14 @@ function sleep(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+function hasOrbApi(cv) {
+  return !!cv && !!cv.Mat && (
+    typeof cv.ORB_create === "function"
+    || typeof cv.ORB?.create === "function"
+    || typeof cv.ORB === "function"
+  );
+}
+
 function withTimeout(promise, timeoutMs, message) {
   return Promise.race([
     promise,
@@ -113,8 +121,8 @@ async function waitForOpenCvRuntime(timeoutMs = 75000) {
     if (candidate && typeof candidate.then === "function") {
       candidate = await withTimeout(candidate, Math.max(1000, timeoutMs - (Date.now() - started)),
         "OpenCVのWASM初期化がタイムアウトしました。");
-      if (candidate?.Mat && (candidate.ORB_create || candidate.ORB?.create)) return candidate;
-    } else if (candidate?.Mat && (candidate.ORB_create || candidate.ORB?.create)) {
+      if (hasOrbApi(candidate)) return candidate;
+    } else if (hasOrbApi(candidate)) {
       return candidate;
     }
     await sleep(120);
@@ -138,7 +146,7 @@ async function loadOpenCvFromSource(source) {
 
 async function loadOpenCV(onProgress = () => {}) {
   const current = window.cv || globalThis.cv;
-  if (current?.Mat && (current.ORB_create || current.ORB?.create)) return current;
+  if (hasOrbApi(current)) return current;
   if (openCvPromise) return openCvPromise;
 
   openCvPromise = (async () => {
@@ -174,9 +182,15 @@ export async function runOrbDetection(canvas, onProgress = () => {}) {
     descriptors = new cv.Mat();
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
 
-    const createOrb = cv.ORB_create || cv.ORB?.create;
-    if (typeof createOrb !== "function") throw new Error("このOpenCVビルドにORB APIがありません。");
-    orb = createOrb.call(cv, 2500);
+    if (typeof cv.ORB_create === "function") {
+      orb = cv.ORB_create(2500);
+    } else if (typeof cv.ORB?.create === "function") {
+      orb = cv.ORB.create(2500);
+    } else if (typeof cv.ORB === "function") {
+      orb = new cv.ORB(2500);
+    } else {
+      throw new Error("このOpenCVビルドにORB APIがありません。");
+    }
     onProgress("ORB特徴点を検出中…");
     orb.detectAndCompute(gray, mask, keypoints, descriptors);
 
