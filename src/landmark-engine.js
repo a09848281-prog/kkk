@@ -1,11 +1,13 @@
 let geoModelsPromise;
 let galleryPromise;
+let dinoVprPromise;
 const TRANSFORMERS_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
   "https://esm.sh/@huggingface/transformers@3.8.1?bundle",
   "https://unpkg.com/@huggingface/transformers@3.8.1"
 ];
 const MODEL_ID = "Xenova/geoclip-large-patch14";
+const DINO_VPR_MODEL_ID = "onnx-community/dinov2-small-ONNX";
 const PROCESSOR_ID = "openai/clip-vit-large-patch14";
 const GALLERY_URL = "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json";
 const MODEL_WEIGHT_ESTIMATE_MB = 236.8;
@@ -167,7 +169,7 @@ export async function loadGeoClipModels(onProgress = () => {}) {
   return geoModelsPromise;
 }
 
-export export function assessPhotoInformation(canvas) {
+export function assessPhotoInformation(canvas) {
   if (!canvas || !canvas.width || !canvas.height) {
     return { usable: false, reason: "画像なし", lumaStdDev: 0, edgeDensity: 0 };
   }
@@ -208,7 +210,71 @@ export export function assessPhotoInformation(canvas) {
   };
 }
 
-function normalizeEmbedding(values) {
+
+export async function loadDinoVprModel(onProgress = () => {}) {
+  if (dinoVprPromise) return dinoVprPromise;
+  dinoVprPromise = (async () => {
+    const transformers = await importTransformers(onProgress);
+    if (typeof transformers.pipeline !== "function") {
+      throw new Error("Transformers.js image-feature-extraction pipelineが利用できません。");
+    }
+    configureRuntime(transformers.env);
+    progress(onProgress, "dino-runtime", "独立画像照合器 DINOv2-small Q4（約15 MB）を準備中…");
+    const extractor = await withTimeout(
+      transformers.pipeline("image-feature-extraction", DINO_VPR_MODEL_ID, {
+        device: "wasm",
+        dtype: "q4",
+        progress_callback: modelProgress(onProgress, "dinov2_small_q4.onnx")
+      }),
+      600000,
+      "DINOv2-smallの取得・初期化が10分でタイムアウトしました。"
+    );
+    progress(onProgress, "dino-ready", "DINOv2-small Q4 / WASMの準備完了。");
+    return { extractor, modelId: DINO_VPR_MODEL_ID, device: "wasm" };
+  })().catch((error) => {
+    dinoVprPromise = null;
+    throw error;
+  });
+  return dinoVprPromise;
+}
+
+export function poolDinoVprFeatures(output) {
+  const data = output?.data;
+  const dims = Array.isArray(output?.dims) ? output.dims : [];
+  if (!data?.length || !dims.length) throw new Error("DINOv2特徴テンソルが空です。");
+  const columns = Number(dims[dims.length - 1]);
+  const rows = dims.length >= 3 ? Number(dims[dims.length - 2]) : 1;
+  if (!Number.isInteger(columns) || columns < 1 || !Number.isInteger(rows)
+    || rows < 1 || data.length < rows * columns) {
+    throw new Error("DINOv2特徴テンソルのshapeが不正です: " + JSON.stringify(dims));
+  }
+  // Mean-pool patch tokens and skip the first CLS token when present.
+  const startRow = rows > 1 ? 1 : 0;
+  const tokenCount = rows - startRow;
+  const pooled = new Float32Array(columns);
+  for (let row = startRow; row < rows; row++) {
+    const offset = row * columns;
+    for (let column = 0; column < columns; column++) {
+      pooled[column] += Number(data[offset + column]) / tokenCount;
+    }
+  }
+  return normalizeEmbedding(pooled);
+}
+
+export async function extractDinoVprEmbedding(model, canvas) {
+  if (!model?.extractor || !canvas || typeof canvas.getContext !== "function") {
+    throw new TypeError("DINOv2画像照合に必要なモデルまたはCanvasがありません。");
+  }
+  const output = await withTimeout(
+    model.extractor(canvas),
+    120000,
+    "DINOv2画像特徴抽出が120秒でタイムアウトしました。"
+  );
+  return poolDinoVprFeatures(output);
+}
+
+
+export function normalizeEmbedding(values) {
   if (!values || typeof values.length !== "number" || values.length === 0) {
     throw new Error("AI特徴ベクトルが空です。");
   }
