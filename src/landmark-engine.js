@@ -1,7 +1,7 @@
 let extractorPromise;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json", import.meta.url));
+  const response = await fetch(new URL("../data/landmarks.json?v=0.2.1", import.meta.url));
   if (!response.ok) throw new Error("公開ランドマーク一覧を読み込めませんでした。");
   return response.json();
 }
