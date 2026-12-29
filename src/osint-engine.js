@@ -54,7 +54,9 @@ export function extractOcrSearchPhrases(text, limit = 6) {
   const phrases = [];
   for (const line of String(text || "").split(/[\r\n]+/)) {
     const value = line.normalize("NFKC").replace(/\s+/g, " ").trim();
-    if (value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
+    const contactLike = /(?:\b(?:tel|phone|fax|email|e-mail|postal|address)\b|電話|住所|郵便|メール|〒|@)/i.test(value);
+    const containsPhoneOrPostcode = /(?:\+?\d[\d\s().-]{7,}\d|\b\d{3}[- ]?\d{4}\b)/.test(value);
+    if (!contactLike && !containsPhoneOrPostcode && value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
   }
   const tokens = clean.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
   for (const token of tokens) {
