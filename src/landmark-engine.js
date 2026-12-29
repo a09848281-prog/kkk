@@ -13,7 +13,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 512;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.5.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetch(new URL("../data/landmarks.json?v=0.7.0", import.meta.url), { cache: "no-cache" });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
