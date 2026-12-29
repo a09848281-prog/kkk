@@ -32,9 +32,15 @@ async function createBitmap(file) {
     img.decoding = "async";
     img.src = url;
     await img.decode();
-    return { image: img, width: img.naturalWidth, height: img.naturalHeight, close() { URL.revokeObjectURL(url); } };
-  } finally {
+    return {
+      image: img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      close() { URL.revokeObjectURL(url); }
+    };
+  } catch (error) {
     URL.revokeObjectURL(url);
+    throw error;
   }
 }
 
