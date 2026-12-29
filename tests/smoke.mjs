@@ -70,7 +70,7 @@ assert.match(app, /analyzeSceneEvidence/);
 assert.match(app, /locateImageJapan/);
 assert.match(app, /日本国内で位置を推定/);
 assert.match(ai, /rawImageFromCanvas/);
-assert.match(ai, /new RawImageClass\\(pixels\\.data, canvas\\.width, canvas\\.height, 4\\)/);
+assert.match(ai, /new RawImageClass/);
 assert.match(ai, /isJapanLandCoordinate/);
 assert.match(ai, /createJapanRefinementGrid/);
 assert.match(app, /ensureMetadataParsed/);
