@@ -1,0 +1,10 @@
+[
+  {"id":"tokyo-tower","name":"東京タワー","query":"Tokyo Tower landmark","region":"東京都・日本","lat":35.6586,"lon":139.7454},
+  {"id":"sensoji","name":"浅草寺","query":"Sensoji Temple Asakusa","region":"東京都・日本","lat":35.7148,"lon":139.7967},
+  {"id":"fuji","name":"富士山","query":"Mount Fuji Japan","region":"静岡県・山梨県・日本","lat":35.3606,"lon":138.7274},
+  {"id":"eiffel","name":"エッフェル塔","query":"Eiffel Tower Paris","region":"パリ・フランス","lat":48.8584,"lon":2.2945},
+  {"id":"colosseum","name":"コロッセオ","query":"Colosseum Rome","region":"ローマ・イタリア","lat":41.8902,"lon":12.4922},
+  {"id":"taj-mahal","name":"タージ・マハル","query":"Taj Mahal Agra","region":"アーグラ・インド","lat":27.1751,"lon":78.0421},
+  {"id":"sydney-opera","name":"シドニー・オペラハウス","query":"Sydney Opera House Australia","region":"シドニー・オーストラリア","lat":-33.8568,"lon":151.2153},
+  {"id":"golden-gate","name":"ゴールデンゲートブリッジ","query":"Golden Gate Bridge San Francisco","region":"サンフランシスコ・米国","lat":37.8199,"lon":-122.4783}
+]
