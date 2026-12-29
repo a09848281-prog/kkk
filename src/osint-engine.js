@@ -164,7 +164,7 @@ function parseOptionalCoordinate(value, min, max, reference = "") {
 export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}) {
   const phrases = extractOcrSearchPhrases(ocrText, 5);
   for (const item of geoCandidates.slice(0, 4)) {
-    if (item?.name && !/^座標候補/.test(item.name) && !phrases.includes(item.name)) phrases.push(item.name);
+    if (item?.name && ! /^(?:座標候補|日本国内候補)/.test(item.name) && !phrases.includes(item.name)) phrases.push(item.name);
   }
   const queries = [...new Set(phrases)].slice(0, 3);
   if (!queries.length) return [];
