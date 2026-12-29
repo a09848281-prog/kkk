@@ -1,4 +1,4 @@
-# NOVA GEO INTELLIGENCE v0.8.0
+# NOVA GEO INTELLIGENCE v0.9.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
@@ -10,7 +10,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 2. **GeoCLIP image features** — Decode the selected photo into local Canvas pixels and construct a Transformers.js `RawImage` directly from the RGBA pixel buffer. This avoids asking the model to decode a second image URL.
 3. **Japan land filtering** — Load the simplified 47-prefecture GeoJSON geometry in `data/japan-land.json`. Candidate GPS gallery coordinates are filtered using point-in-polygon checks, including polygon holes. Coordinates outside the Japanese land polygons are excluded.
 4. **Three-stage search** — Score the Japan-only subset of GeoCLIP's 100,000-point coordinate gallery, then refine around spatially separated top results. The second pass uses approximately 1.5 km grid spacing; the final pass uses approximately 0.4 km spacing. Grid points are kept only when they fall inside the Japan land geometry.
-5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass for roads, buildings, water, terrain, named places, and facilities.
+5. **Evidence corroboration** — Japanese/English OCR runs locally. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared with FAST keypoints and oriented BRIEF descriptors. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. KartaView photos near the top three candidate points are compared with the input using FAST + oriented BRIEF descriptors.
 6. **Evidence fusion** — GeoCLIP ranking is kept as the baseline. A candidate is re-ranked only when corroborating OCR/map-name matches or GPS-tagged visual reference matches exist.
 
 ## Image decoding and ORB
@@ -23,14 +23,14 @@ The active location workflow is restricted to Japanese land polygons. It does no
 - If OpenCV cannot initialize, FAST-9 + oriented BRIEF-256 remains available as a browser-side fallback.
 - GeoCLIP builds `RawImage` from the Canvas RGBA pixel buffer using the documented constructor, with a `fromCanvas` fallback for non-standard builds.
 
-## Important accuracy limits
+## Public street-level imagery\n\n- KartaView is a crowdsourced street-level imagery platform. The app queries public photo metadata near the top three domestic candidates (250 m radius) and downloads up to eight candidate thumbnails for local visual feature comparison. Public API endpoints are used without a user token; availability and coverage vary by area.\n- If a KartaView image does not allow browser CORS access, its metadata/thumbnail may still be displayed but the app marks visual comparison unavailable. No image match is interpreted as proof of location. Strong descriptor matches only add a small supporting score.\n- This is not Google Street View coverage and does not provide a continuous navigable panorama. Google Street View Static API requires a key and billing-enabled project, so it is not used.\n\n## Important accuracy limits
 
 - "Japan only" means points are constrained to the Japan land polygons in the included dataset. Border geometry is a simplified prefecture dataset, not a legal survey or an authoritative maritime-boundary model.
 - GeoCLIP still uses its pretrained global model. Restricting its candidate coordinates to Japan changes the search space; it does not fine-tune the model specifically for Japanese scenes.
-- The 1.5 km and 0.4 km figures describe candidate grid spacing, not guaranteed location accuracy. GeoCLIP may have kilometre-scale error or fail on indoor, generic, heavily cropped, night, or low-quality photos.
+- The 1.5 km and 0.4 km figures describe candidate grid spacing, not guaranteed location accuracy. The mobile-optimized v0.9.0 pass uses 3 image crops, 256-coordinate inference batches, and fewer refinement seeds to reduce memory and main-thread blocking. GeoCLIP may have kilometre-scale error or fail on indoor, generic, heavily cropped, night, or low-quality photos.
 - GeoCLIP scores and candidate ranks are not calibrated probabilities.
 - Commons is a limited public-image search, not a search of the entire Internet. FAST+BRIEF match counts are supporting evidence, not a calibrated confidence score.
-- OSM feature corroboration depends on local map coverage. It does not automatically compare Street View panoramas, roofline geometry, shadow direction, or manholes.
+- OSM feature corroboration depends on local map coverage. KartaView availability also depends on public contributor coverage; it does not automatically compare Google Street View panoramas, roofline geometry, shadow direction, or manholes.
 - When OCR, Commons, or Overpass is unavailable, the Japan-only GeoCLIP candidates remain available and the UI reports the missing evidence stage.
 
 ## Privacy and network use
@@ -38,7 +38,7 @@ The active location workflow is restricted to Japanese land polygons. It does no
 - The selected photo pixels are analysed locally in the browser; the original photo is not uploaded.
 - EXIF, GPS, and OCR are processed locally. EXIF coordinates stay hidden unless explicitly revealed.
 - OCR place/name phrases are sent to Wikimedia Commons. The top Japan candidate coordinates are sent to public OpenStreetMap Overpass endpoints.
-- The model weights, image conversion libraries (only when needed), 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, thumbnails, and map tiles are downloaded from their respective services. Original photo bytes remain in the browser and are not sent to conversion-library CDNs.
+- The model weights, image conversion libraries (only when needed), 100K-coordinate gallery, Japan land geometry, OCR runtime/language data, Commons/KartaView thumbnails, public KartaView photo metadata, and map tiles are downloaded from their respective services. Original photo bytes remain in the browser and are not sent to conversion-library CDNs.
 - OCR query filtering excludes obvious telephone, email, and postal-address lines, but cannot guarantee that every sensitive string will be recognised and removed.
 - Use this prototype for public landmarks and general scene research, not to identify a private person's home, routine, or sensitive whereabouts.
 
