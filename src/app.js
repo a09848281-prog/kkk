@@ -220,17 +220,46 @@ async function initMap() {
 function updateMap(items) {
   if (!state.map || !state.markerLayer) return;
   state.markerLayer.clearLayers();
-  const display = items.length ? items.slice(0, 5) : state.landmarks;
+  const hasRankedCandidates = items.length > 0;
+  const display = hasRankedCandidates ? items.slice(0, 5) : state.landmarks;
   const points = [];
-  display.forEach((item) => {
-    const marker = window.L.marker([item.lat, item.lon]).bindPopup(
-      "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region)
-    );
+
+  display.forEach((item, index) => {
+    const rank = index + 1;
+    const icon = hasRankedCandidates ? window.L.divIcon({
+      className: "",
+      html: '<span class="candidate-pin ' + (rank === 1 ? "first" : "") + '">' + rank + "</span>",
+      iconSize: rank === 1 ? [34, 34] : [28, 28],
+      iconAnchor: rank === 1 ? [17, 17] : [14, 14]
+    }) : undefined;
+
+    const popup = hasRankedCandidates
+      ? "<b>推定候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
+        + escapeHtml(item.region) + "<br>視覚類似度: " + item.similarity + " / 100"
+        + "<br><small>公開ランドマークの所在地。写真の撮影座標ではありません。</small>"
+      : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
+
+    const marker = window.L.marker([item.lat, item.lon], icon ? { icon } : {})
+      .bindPopup(popup);
     marker.addTo(state.markerLayer);
     points.push([item.lat, item.lon]);
   });
-  if (points.length && items.length) {
-    state.map.fitBounds(points, { padding: [35, 35], maxZoom: 5 });
+
+  const summary = $("mapSummary");
+  if (hasRankedCandidates) {
+    const top = items[0];
+    summary.classList.remove("hidden");
+    $("mapCandidateTitle").textContent = "第1候補: " + top.name;
+    $("mapCandidateDetail").textContent =
+      top.region + " · 視覚類似度 " + top.similarity + " / 100（確率ではありません）";
+  } else {
+    summary.classList.add("hidden");
+    $("mapCandidateTitle").textContent = "—";
+    $("mapCandidateDetail").textContent = "—";
+  }
+
+  if (points.length && hasRankedCandidates) {
+    state.map.fitBounds(points, { padding: [45, 45], maxZoom: 6 });
   } else if (points.length) {
     state.map.setView([23, 10], 2);
   }
