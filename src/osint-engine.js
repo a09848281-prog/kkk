@@ -120,7 +120,7 @@ export function filterOcrWords(words, minimumConfidence = 65) {
     const text = cleanOcrToken(word?.text);
     const confidence = Number(word?.confidence);
     if (!text || !Number.isFinite(confidence) || confidence < minimumConfidence) continue;
-    if (/^(.)\1{3,}$/u.test(text) || /^[\p{P}\p{S}\\d]+$/u.test(text)) continue;
+    if (/^(.)\1{3,}$/u.test(text) || /^[\p{P}\p{S}\d]+$/u.test(text)) continue;
     const japanese = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
     if (japanese ? [...text].length < 2 : text.length < 3) continue;
     const key = text.toLocaleLowerCase();
