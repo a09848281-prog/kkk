@@ -11,7 +11,7 @@ export async function analyzeImageFile(file) {
     canvas.height = height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("Canvasを初期化できませんでした。");
-    ctx.drawImage(bitmap, 0, 0, width, height);
+    ctx.drawImage(bitmap.image || bitmap, 0, 0, width, height);
 
     const pixels = ctx.getImageData(0, 0, width, height);
     const { edgeDensity, colorDiversity } = calculateVisualMetrics(pixels);
@@ -32,7 +32,7 @@ async function createBitmap(file) {
     img.decoding = "async";
     img.src = url;
     await img.decode();
-    return { width: img.naturalWidth, height: img.naturalHeight, close() {} };
+    return { image: img, width: img.naturalWidth, height: img.naturalHeight, close() { URL.revokeObjectURL(url); } };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -88,6 +88,7 @@ async function inspectExif(file) {
         && view.getUint8(start + 4) === 0 && view.getUint8(start + 5) === 0;
       if (isExif) {
         const tiff = start + 6;
+        if (tiff + 8 > view.byteLength) return { present: true, gpsPresent: false };
         const byteOrder = view.getUint16(tiff, false);
         const little = byteOrder === 0x4949;
         if (!little && byteOrder !== 0x4d4d) return { present: true, gpsPresent: false };
