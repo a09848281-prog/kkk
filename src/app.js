@@ -432,8 +432,13 @@ function renderCandidates(results) {
     const title = document.createElement("b");
     title.textContent = (index + 1) + ". " + item.name;
     const detail = document.createElement("small");
+    const mapEvidence = item.osmEvidence;
+    const corroboration = mapEvidence
+      ? " · 周辺 " + mapEvidence.roads + "道路 / " + mapEvidence.buildings + "建物"
+        + (mapEvidence.textMatches?.length ? " · OCR地名一致 " + mapEvidence.textMatches.length : "")
+      : "";
     detail.textContent = item.region + " · "
-      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5);
+      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5) + corroboration;
     info.append(title, detail);
 
     const score = document.createElement("div");
@@ -687,6 +692,8 @@ function clearPhoto() {
   setMetric("gpsMetric", "未解析");
   setMetric("opencvStatus", "未読込");
   resetMetadataPanel();
+  state.sceneEvidence = null;
+  resetSceneEvidence();
   updateMap([]);
   clearProgress();
 }
