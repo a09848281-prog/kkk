@@ -762,12 +762,9 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
     warnings: []
   };
 
-  // Fetch street-level frames while OCR initializes, so the slower OCR
-  // language download does not delay the first Street View coverage result.
-  const streetTask = (async () => {
-    const photos = await searchKartaViewImages(candidates, onProgress);
-    return rankKartaViewMatches(canvas, photos.slice(0, 4), onProgress);
-  })().catch((error) => {
+  // Only search KartaView metadata in parallel with OCR. Defer the extra
+  // image-model inferences until after OCR/Commons/OSM have released memory.
+  const streetSearchTask = searchKartaViewImages(candidates, onProgress).catch((error) => {
     result.warnings.push("KartaView: " + (error?.message || String(error)));
     onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
     return [];
@@ -793,6 +790,17 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
     result.warnings.push("地図照合: " + (error?.message || String(error)));
   }
 
-  result.streetView = await streetTask;
+  const streetPhotos = await streetSearchTask;
+  if (streetPhotos.length) {
+    try {
+      result.streetView = await rankKartaViewMatches(canvas, streetPhotos.slice(0, 4), onProgress);
+    } catch (error) {
+      result.warnings.push("KartaView画像比較: " + (error?.message || String(error)));
+      result.streetView = streetPhotos.map((photo) => ({
+        ...photo, visualMatches: null, visualSimilarity: null,
+        geoclipImageSimilarity: null, visualError: error?.message || String(error)
+      }));
+    }
+  }
   return result;
 }
