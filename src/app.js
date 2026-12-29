@@ -647,10 +647,12 @@ function updateMap(items) {
     }) : undefined;
 
     const popup = hasRankedCandidates
-      ? "<b>GeoCLIP候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
+      ? "<b>統合候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
         + escapeHtml(item.lat.toFixed(5) + ", " + item.lon.toFixed(5)) + "<br>"
         + escapeHtml(item.region)
-        + "<br><small>10万地点GPSギャラリー内の順位候補です。正確な撮影GPSではありません。</small>"
+        + (Number.isFinite(item.geoClipOriginalRank)
+          ? "<br><small>GeoCLIP元順位 #" + item.geoClipOriginalRank + "</small>" : "")
+        + "<br><small>GeoCLIP GPSギャラリーと追加根拠の統合順位です。正確な撮影GPSではありません。</small>"
       : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
 
     const marker = window.L.marker([item.lat, item.lon], icon ? { icon } : {}).bindPopup(popup);
@@ -662,7 +664,7 @@ function updateMap(items) {
   if (hasRankedCandidates) {
     const top = items[0];
     summary.classList.remove("hidden");
-    $("mapCandidateTitle").textContent = "GeoCLIP 第1候補: " + top.name;
+    $("mapCandidateTitle").textContent = "統合 第1候補: " + top.name;
     $("mapCandidateDetail").textContent =
       top.lat.toFixed(5) + ", " + top.lon.toFixed(5) + " · " + top.region;
     state.map.setView([top.lat, top.lon], 10);
