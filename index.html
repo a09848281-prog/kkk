@@ -102,8 +102,10 @@
         <div><span class="step">04</span><h2>公開ランドマーク地図</h2></div>
         <span class="subtle">候補は一般公開された名所のみ</span>
       </div>
-      <div id="map" role="application" aria-label="公開ランドマーク地図"></div>
-      <p class="microcopy">地図上のマーカーは公開ランドマークの所在地です。写真撮影者や個人宅の位置を示すものではありません。</p>
+      <div id="map" role="application" aria-label="公開ランドマークの推定候補地図"></div>
+      <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP VISUAL MATCH</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
+      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図ピンは公開ランドマークの所在地です（写真の撮影座標ではありません）。</span></div>
+      <p class="microcopy">マーカーは登録済み公開名所との視覚的な類似度に基づく候補です。スコアは撮影地点の確率・測位精度を表しません。</p>
     </section>
 
     <footer class="footer">
