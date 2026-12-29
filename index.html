@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.8.0">
+  <link rel="stylesheet" href="./styles.css?v=0.9.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.8.0"></script>
+  <script type="module" src="./src/app.js?v=0.9.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.8.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.9.0</span></div>
   </header>
 
   <main class="layout">
@@ -95,7 +95,7 @@
     <section class="panel ai-panel">
       <div class="panel-heading">
         <div><span class="step">03</span><h2>AI視覚特徴の比較</h2></div>
-        <span class="subtle">GeoCLIP · ONNX Q4 · WASM · Japan-only</span>
+        <span class="subtle">GeoCLIP · ONNX Q4 · WASM · ORB · OCR · Japan-only</span>
       </div>
       <div class="ai-description">
         <div><b>GeoCLIP 日本国内GPS推定</b><p>GeoCLIPは写真特徴とGPS座標を照合します。日本の陸地境界内に絞り、全国→地域→詳細の3段階で候補地点を増やして再評価します。</p></div>
@@ -105,7 +105,7 @@
         <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む</button>
         <button class="button primary" id="compareButton" type="button" disabled>日本国内で位置を推定</button>
       </div>
-      <div class="progress-wrap hidden" id="progressWrap"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
+      <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
       <p class="disclaimer">GeoCLIPの順位は日本国内の陸地のGPSギャラリーに対する候補順位です。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
     </section>
@@ -115,7 +115,7 @@
         <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
         <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
       </div>
-      <p class="evidence-intro">日本国内のAI候補に対して日本語・英語OCR、Wikimedia Commonsの公開画像検索とFAST+BRIEF比較、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
+      <p class="evidence-intro">日本国内のAI候補に対して日本語・英語OCR、Wikimedia Commonsの公開画像、KartaViewの道路レベル画像、OpenStreetMapの道路・建物・水辺・地形を並行して追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
       <div class="evidence-grid">
         <article class="evidence-box">
           <b>① OCRで読み取った文字</b>
@@ -129,8 +129,12 @@
           <b>③ 地図・周辺環境の照合</b>
           <div id="mapEvidence" class="map-evidence-list">位置推定後に照合します。</div>
         </article>
+        <article class="evidence-box">
+          <b>④ 公開ストリートレベル画像（KartaView）</b>
+          <div id="streetViewMatches" class="reference-list">上位候補周辺の公開道路画像を検索します。</div>
+        </article>
       </div>
-      <p class="disclaimer">Commons検索は公開画像の一部を対象とし、インターネット全体の逆画像検索ではありません。FAST+BRIEFの一致数は参考値です。OSMの建物・道路などは地図の登録状況に依存し、画像そのものとの一致を保証しません。</p>
+      <p class="disclaimer">KartaViewは投稿者が公開した道路画像の範囲だけを検索し、Google Street View全域を網羅するものではありません。道路画像がない場所では結果が空になります。Commons検索は公開画像の一部を対象とし、インターネット全体の逆画像検索ではありません。FAST+BRIEFの一致数は参考値です。OSMの建物・道路などは地図の登録状況に依存し、画像そのものとの一致を保証しません。</p>
     </section>
 
     <section class="panel map-panel">
