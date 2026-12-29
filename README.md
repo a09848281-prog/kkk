@@ -13,6 +13,16 @@ Browser-only visual research prototype. Hosted on GitHub Pages.
 - Leaflet + OpenStreetMap for public landmark map markers.
 - GitHub Actions validates JavaScript syntax and deploys the static site to GitHub Pages.
 
+## GitHub Pages の初回設定
+
+GitHub Pagesの作成権限はこのリポジトリ連携から付与できないため、初回のみリポジトリ管理者による設定が必要です。
+
+1. リポジトリの Settings → Pages を開きます。
+2. Build and deployment の Source を GitHub Actions にします。
+3. Actions → Deploy NOVA GEO to GitHub Pages を開き、Run workflow を実行します（または main に次の変更をpushします）。
+
+設定後は main へのpushで自動デプロイします。
+
 ## 使い方
 
 1. GitHub Pages の公開が完了したらサイトを開きます。
