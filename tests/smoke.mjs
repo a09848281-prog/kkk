@@ -58,6 +58,7 @@ assert.match(osint, /searchCommonsImages/);
 assert.match(osint, /rankCommonsVisualMatches/);
 assert.match(osint, /inspectCandidateMaps/);
 assert.match(osint, /matchBinaryDescriptors/);
+assert.match(osint, /parseOptionalCoordinate/);
 assert.ok(existsSync("src/metadata.js"));
 assert.match(html, /id="metadataRows"/);
 assert.match(html, /id="showExifGpsButton"/);
