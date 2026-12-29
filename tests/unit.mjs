@@ -53,7 +53,7 @@ check("FAST-BRIEF descriptor matcher recognizes identical binary features", () =
 });
 check("Evidence fusion promotes a candidate with a geotagged visual match", () => {
   const candidates = [
-    { id: "a", lat: 35, lon: 139, geoRank: 1 },
+    { id: "a", lat: 36, lon: 140, geoRank: 1 },
     { id: "b", lat: 35.001, lon: 139.001, geoRank: 2 }
   ];
   const ranked = fuseLocationEvidence(candidates, {
