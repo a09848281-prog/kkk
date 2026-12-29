@@ -1,0 +1,37 @@
+name: NOVA GEO CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate JavaScript modules
+        run: |
+          node --check src/app.js
+          node --check src/wasm-engine.js
+          node --check src/landmark-engine.js
+      - name: Run smoke tests
+        run: node tests/smoke.mjs
+      - name: Validate landmark catalog
+        run: |
+          python - <<'PY'
+          import json
+          with open("data/landmarks.json", encoding="utf-8") as f:
+              items = json.load(f)
+          assert len(items) >= 5
+          assert all(-90 <= x["lat"] <= 90 and -180 <= x["lon"] <= 180 for x in items)
+          print(f"Validated {len(items)} public landmarks")
+          PY
