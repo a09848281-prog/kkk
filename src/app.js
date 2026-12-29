@@ -119,7 +119,7 @@ function handleFile(file) {
   setMetric("gpsMetric", "未解析");
   setMetric("opencvStatus", "未読込");
   resetMetadataPanel();
-  candidateResults.textContent = "「世界規模で位置を推定」を押すと、日本の陸地内だけをGeoCLIPで照合します。";
+  candidateResults.textContent = "「日本国内で位置を推定」を押すと、日本の陸地内だけをGeoCLIPで照合します。";
   candidateResults.className = "candidate-list empty-state";
   state.sceneEvidence = null;
   resetSceneEvidence();
@@ -401,7 +401,7 @@ function renderSceneEvidence(evidence) {
       const card = document.createElement("article");
       card.className = "evidence-row";
       const title = document.createElement("b");
-      title.textContent = "GeoCLIP候補 #" + item.rank + " 周辺";
+      title.textContent = "日本国内候補 #" + item.rank + " 周辺";
       const detail = document.createElement("span");
       detail.textContent = [
         "道路 " + item.roads,
@@ -504,7 +504,7 @@ function focusCandidate(item) {
 
 async function compareLandmarks() {
   if (!state.file) return;
-  setBusy(compareButton, true, "世界中の位置を計算中…");
+  setBusy(compareButton, true, "日本国内を解析中…");
   setBusy(loadDinoButton, true, "AI処理中…");
   candidateResults.textContent = "GeoCLIPで日本国内の陸地だけを対象に3段階で照合しています…";
   candidateResults.className = "candidate-list empty-state";
@@ -562,7 +562,7 @@ async function compareLandmarks() {
     const evidenceCount = (evidence.ocr?.phrases?.length || 0)
       + (evidence.commons?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0)
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0);
-    setProgress(100, "4方式の照合が完了しました。候補は推定であり、確定位置ではありません。",
+    setProgress(100, "日本国内の4方式の照合が完了しました。候補は推定であり、確定位置ではありません。",
       "追加根拠 " + evidenceCount + "件 · 第1候補の加点 " + (fusedResults[0]?.evidence?.combinedEvidencePoints || 0)
         + " · 写真本体は送信していません。");
     state.geoReady = true;
