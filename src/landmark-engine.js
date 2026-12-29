@@ -282,22 +282,87 @@ async function loadCoordinateGallery() {
   return galleryPromise;
 }
 
-async function imageEmbedding(models, imageBlob) {
-  if (!(imageBlob instanceof Blob)) throw new TypeError("画像Blobを指定してください。");
+function createMultiCropCanvases(source, enabled = true) {
+  if (!enabled || !source || typeof source.getContext !== "function") return [source];
+  const width = source.width, height = source.height;
+  if (!width || !height || width === height) return [source];
+  const side = Math.min(width, height);
+  const maxOriginX = Math.max(0, width - side);
+  const maxOriginY = Math.max(0, height - side);
+  const points = [
+    [Math.round(maxOriginX / 2), Math.round(maxOriginY / 2)],
+    [0, 0],
+    [maxOriginX, 0],
+    [0, maxOriginY],
+    [maxOriginX, maxOriginY]
+  ];
+  const unique = new Set();
+  const crops = [];
+  for (const [sx, sy] of points) {
+    const key = sx + ":" + sy;
+    if (unique.has(key)) continue;
+    unique.add(key);
+    const crop = document.createElement("canvas");
+    crop.width = 320;
+    crop.height = 320;
+    const context = crop.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("AIマルチクロップCanvasを作成できません。");
+    context.drawImage(source, sx, sy, side, side, 0, 0, 320, 320);
+    crops.push(crop);
+  }
+  return crops.length ? crops : [source];
+}
+
+async function embedRawImage(models, input, label = "写真") {
   let image;
   try {
-    // RawImage.fromBlob decodes the user's local image directly. It does not
-    // make fetch(blob:...) calls, fixing the reported pool/raw Failed to fetch.
-    image = await withTimeout(models.RawImage.fromBlob(imageBlob), 90000,
-      "写真のデコードが90秒でタイムアウトしました。");
-    const inputs = await models.processor(image);
+    if (input && typeof input.getContext === "function") {
+      // Use RawImage.fromCanvas instead of URL/object-URL fetch. This avoids
+      // the reported pool/raw "Failed to fetch" path on mobile browsers.
+      image = models.RawImage.fromCanvas(input);
+    } else if (typeof Blob !== "undefined" && input instanceof Blob) {
+      image = await withTimeout(models.RawImage.fromBlob(input), 90000,
+        label + "のデコードが90秒でタイムアウトしました。");
+    } else {
+      throw new TypeError(label + "の入力形式が未対応です。");
+    }
+    const inputs = await withTimeout(models.processor(image), 90000,
+      label + "の画像前処理が90秒でタイムアウトしました。");
     const output = await withTimeout(models.visionModel(inputs), 180000,
-      "GeoCLIP画像特徴抽出が3分でタイムアウトしました。");
+      label + "のGeoCLIP特徴抽出が3分でタイムアウトしました。");
     const tensor = output?.image_embeds;
     if (!tensor?.data?.length) throw new Error("GeoCLIP vision_modelからimage_embedsが返されませんでした。");
     return embeddingFromTensor(tensor);
   } catch (error) {
-    throw new Error("写真のGeoCLIP特徴抽出に失敗しました。画像形式（JPEG/PNG/WebP推奨）と端末メモリを確認してください: "
+    throw new Error(label + "のGeoCLIP特徴抽出に失敗しました: " + (error?.message || String(error)));
+  }
+}
+
+async function imageEmbedding(models, imageInput, onProgress = () => {}, options = {}) {
+  const isCanvas = imageInput && typeof imageInput.getContext === "function";
+  const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
+  if (!isCanvas && !isBlob) throw new TypeError("Canvasまたは画像Blobを指定してください。");
+  try {
+    const crops = isCanvas
+      ? createMultiCropCanvases(imageInput, options.multiCrop !== false)
+      : [imageInput];
+    const vectors = [];
+    for (let index = 0; index < crops.length; index++) {
+      onProgress({
+        status: "analysis",
+        message: "GeoCLIP画像特徴を抽出中… crop " + (index + 1) + " / " + crops.length
+      });
+      vectors.push(await embedRawImage(models, crops[index], "画像crop " + (index + 1)));
+    }
+    if (vectors.length === 1) return vectors[0];
+    const combined = new Float32Array(vectors[0].length);
+    for (const vector of vectors) {
+      if (vector.length !== combined.length) throw new Error("マルチクロップ間で特徴ベクトルの次元が一致しません。");
+      for (let index = 0; index < vector.length; index++) combined[index] += vector[index] / vectors.length;
+    }
+    return normalizeEmbedding(combined);
+  } catch (error) {
+    throw new Error("写真のGeoCLIP特徴抽出に失敗しました。JPEG/PNG/WebPへ変換し、メモリに余裕のある状態で再試行してください: "
       + (error?.message || String(error)));
   }
 }
@@ -344,11 +409,13 @@ function topIndices(scores, count) {
   return indices.slice(0, count);
 }
 
-export async function locateImageWorldwide(file, landmarks = [], onProgress = () => {}, options = {}) {
-  if (!(file instanceof Blob)) throw new TypeError("位置推定する写真を選択してください。");
+export async function locateImageWorldwide(imageInput, landmarks = [], onProgress = () => {}, options = {}) {
+  const isCanvas = imageInput && typeof imageInput.getContext === "function";
+  const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
+  if (!isCanvas && !isBlob) throw new TypeError("位置推定する写真のCanvasまたはBlobを指定してください。");
   const models = await loadGeoClipModels(onProgress);
-  progress(onProgress, "analysis", "GeoCLIPで写真の画像埋め込みを計算中…");
-  const imageVector = await imageEmbedding(models, file);
+  progress(onProgress, "analysis", "GeoCLIPで複数領域の画像特徴を計算中…");
+  const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
 
   progress(onProgress, "gallery", "世界のGPS候補ギャラリー（100,000地点）を取得中…");
   const allCoordinates = await loadCoordinateGallery();
@@ -434,7 +501,7 @@ export async function locateImageWorldwide(file, landmarks = [], onProgress = ()
       probability,
       similarity: Number((probability * 100).toFixed(4)),
       imageUrl: "",
-      imageTitle: "GeoCLIP · 100,000地点"
+      imageTitle: "GeoCLIP · 5 crop · 100,000地点",\n      rankingScore: Number(scores[coordinateIndex].toFixed(6)),\n      scoreMeaning: "GeoCLIP照合スコア（確率ではありません）"
     };
   });
 
