@@ -245,8 +245,29 @@ async function loadOpenCV(onProgress = () => {}) {
   return openCvPromise;
 }
 
-function makeFastBriefFallback(canvas, maxPoints = 1200) {
-  const maxEdge = 960;
+function createBriefPattern() {
+  let seed = 0x6d2b79f5;
+  const next = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  };
+  const points = [];
+  while (points.length < 512) {
+    const x = Math.round(next() * 14 - 7);
+    const y = Math.round(next() * 14 - 7);
+    if (x * x + y * y > 49) continue;
+    points.push([x, y]);
+  }
+  return points;
+}
+
+const BRIEF_PATTERN = createBriefPattern();
+
+export function makeFastBriefFallback(canvas, maxPoints = 800) {
+  if (!canvas || !canvas.width || !canvas.height) throw new Error("特徴点解析用画像が空です。");
+  const maxEdge = 720;
   const scale = Math.min(1, maxEdge / Math.max(canvas.width, canvas.height));
   const width = Math.max(1, Math.round(canvas.width * scale));
   const height = Math.max(1, Math.round(canvas.height * scale));
@@ -258,35 +279,61 @@ function makeFastBriefFallback(canvas, maxPoints = 1200) {
   ctx.drawImage(canvas, 0, 0, width, height);
   const { data } = ctx.getImageData(0, 0, width, height);
   const gray = new Uint8Array(width * height);
-
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
     gray[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const ring = [
-    [0,-3],[1,-3],[2,-2],[3,-1],[3,0],[3,1],[2,2],[1,3],
-    [0,3],[-1,3],[-2,2],[-3,1],[-3,0],[-3,-1],[-2,-2],[-1,-3]
-  ];
+  if (width < 20 || height < 20) {
+    return {
+      keypoints: 0, descriptorRows: 0, descriptorColumns: 32,
+      descriptors: new Uint8Array(0), imageWidth: width, imageHeight: height,
+      engine: "FAST + oriented BRIEF / JavaScript fallback", fallback: true
+    };
+  }
+
+  const ring = [[0,-3],[1,-3],[2,-2],[3,-1],[3,0],[3,1],[2,2],[1,3],
+    [0,3],[-1,3],[-2,2],[-3,1],[-3,0],[-3,-1],[-2,-2],[-1,-3]];
   const candidates = [];
   const threshold = 22;
   const rowStride = width;
 
-  for (let y = 8; y < height - 8; y++) {
-    for (let x = 8; x < width - 8; x++) {
-      const center = gray[y * rowStride + x];
-      const values = ring.map(([dx, dy]) => gray[(y + dy) * rowStride + x + dx]);
-      let best = 0;
-      for (let start = 0; start < 16; start++) {
-        let bright = 0, dark = 0, score = 0;
-        for (let step = 0; step < 9; step++) {
-          const delta = values[(start + step) & 15] - center;
-          if (delta > threshold) { bright++; score += delta; }
-          else if (delta < -threshold) { dark++; score -= delta; }
-          else break;
+  // FAST-9 contiguous bright/dark arc detector. A doubled ring handles wrap-around.
+  for (let y = 8; y < height - 8; y += 1) {
+    const row = y * rowStride;
+    for (let x = 8; x < width - 8; x += 1) {
+      const center = gray[row + x];
+      let arcBright = 0, arcDark = 0, bestBright = 0, bestDark = 0;
+      let scoreBright = 0, scoreDark = 0, bestScoreBright = 0, bestScoreDark = 0;
+      for (let i = 0; i < 24; i++) {
+        const [dx, dy] = ring[i & 15];
+        const delta = gray[(y + dy) * rowStride + x + dx] - center;
+
+        if (delta > threshold) {
+          arcBright++;
+          scoreBright += delta;
+          if (arcBright > bestBright) { bestBright = arcBright; bestScoreBright = scoreBright; }
+        } else {
+          arcBright = 0;
+          scoreBright = 0;
         }
-        if (bright === 9 || dark === 9) best = Math.max(best, score);
+
+        if (delta < -threshold) {
+          arcDark++;
+          scoreDark -= delta;
+          if (arcDark > bestDark) { bestDark = arcDark; bestScoreDark = scoreDark; }
+        } else {
+          arcDark = 0;
+          scoreDark = 0;
+        }
+        if (bestBright >= 9 && bestDark >= 9) break;
       }
-      if (best > 0) candidates.push({ x, y, score: best });
+
+      if (bestBright >= 9 || bestDark >= 9) {
+        candidates.push({
+          x, y,
+          score: Math.max(bestBright >= 9 ? bestScoreBright : 0, bestDark >= 9 ? bestScoreDark : 0)
+        });
+      }
     }
   }
 
@@ -307,16 +354,15 @@ function makeFastBriefFallback(canvas, maxPoints = 1200) {
     if (near) continue;
     selected.push(point);
     occupied[point.y * width + point.x] = 1;
-    if (selected.length >= maxPoints) break;
+    if (selected.length >= Math.max(1, Math.min(1500, maxPoints))) break;
   }
 
-  // Compute an intensity-centroid orientation for each FAST point.
-  // The point count is a resilient browser fallback, not a claim that OpenCV ran.
+  const radius = 7;
   for (const point of selected) {
     let m10 = 0, m01 = 0;
-    for (let dy = -7; dy <= 7; dy++) {
-      for (let dx = -7; dx <= 7; dx++) {
-        if (dx * dx + dy * dy > 49) continue;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dy * dy > radius * radius) continue;
         const value = gray[(point.y + dy) * rowStride + point.x + dx];
         m10 += dx * value;
         m01 += dy * value;
@@ -325,13 +371,34 @@ function makeFastBriefFallback(canvas, maxPoints = 1200) {
     point.angle = Math.atan2(m01, m10);
   }
 
+  // 256-bit oriented BRIEF descriptors (32 bytes per keypoint).
+  const descriptors = new Uint8Array(selected.length * 32);
+  for (let i = 0; i < selected.length; i++) {
+    const point = selected[i];
+    const c = Math.cos(point.angle);
+    const s = Math.sin(point.angle);
+    const base = i * 32;
+    for (let bit = 0; bit < 256; bit++) {
+      const [ax, ay] = BRIEF_PATTERN[bit * 2];
+      const [bx, by] = BRIEF_PATTERN[bit * 2 + 1];
+      const x1 = point.x + Math.round(ax * c - ay * s);
+      const y1 = point.y + Math.round(ax * s + ay * c);
+      const x2 = point.x + Math.round(bx * c - by * s);
+      const y2 = point.y + Math.round(bx * s + by * c);
+      if (gray[y1 * rowStride + x1] < gray[y2 * rowStride + x2]) {
+        descriptors[base + (bit >> 3)] |= 1 << (bit & 7);
+      }
+    }
+  }
+
   return {
     keypoints: selected.length,
     descriptorRows: selected.length,
     descriptorColumns: 32,
+    descriptors,
     imageWidth: width,
     imageHeight: height,
-    engine: "FAST + oriented BRIEF / JavaScript fallback",
+    engine: "FAST-9 + oriented BRIEF-256 / JavaScript fallback",
     fallback: true
   };
 }
