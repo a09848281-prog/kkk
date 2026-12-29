@@ -64,7 +64,7 @@ function formatValue(value, label) {
     if ("numerator" in value && "denominator" in value) {
       return value.denominator ? value.numerator + "/" + value.denominator : String(value.numerator);
     }
-    try { return JSON.stringify(value); } catch { return String(value); }
+    try { return JSON.stringify(value).slice(0, 240); } catch { return String(value).slice(0, 240); }
   }
   return String(value).replace(/[\u0000-\u001f]/g, " ").slice(0, 240);
 }
@@ -97,9 +97,24 @@ export async function parsePhotoMetadata(file) {
   const source = parsed && typeof parsed === "object" ? parsed : {};
   const rows = [];
 
+  const knownKeys = new Set(FIELDS.flatMap(([, aliases]) => aliases));
   for (const [label, aliases] of FIELDS) {
     const value = firstValue(source, aliases);
     if (value !== undefined) rows.push({ label, value: formatValue(value, label) });
+  }
+
+  const hiddenLocationKeys = new Set([
+    "GPSLatitude", "GPSLongitude", "latitude", "longitude",
+    "GPSLatitudeRef", "GPSLongitudeRef",
+    "SerialNumber", "BodySerialNumber", "LensSerialNumber",
+    "CameraSerialNumber", "InternalSerialNumber"
+  ]);
+  let extraCount = 0;
+  for (const [key, value] of Object.entries(source)) {
+    if (knownKeys.has(key) || hiddenLocationKeys.has(key) || value === undefined || value === null) continue;
+    if (extraCount >= 36) break;
+    rows.push({ label: "その他: " + key, value: formatValue(value, key) });
+    extraCount++;
   }
 
   const latitude = Number(gps?.latitude ?? source.latitude ?? source.GPSLatitude);
