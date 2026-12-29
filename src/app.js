@@ -342,7 +342,7 @@ function renderSceneEvidence(evidence) {
     parts.push("Commons " + (evidence.commons?.length || 0) + "件");
     parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
     if (evidence.exif?.gpsPresent) {
-      parts.unshift("EXIF GPSあり（AI第1候補との差 " + evidence.exif.nearestDistanceKm.toFixed(1) + " km、座標非表示）");
+      parts.unshift("EXIF GPSあり（GeoCLIP元1位との差 " + evidence.exif.nearestDistanceKm.toFixed(1) + " km、座標非表示）");
     } else {
       parts.unshift(state.metadata?.parseError ? "EXIF解析不可" : "EXIF GPS未検出");
     }
@@ -540,15 +540,16 @@ async function compareLandmarks() {
       }
     });
     if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
-      const nearestCandidate = results.reduce((best, item) => {
-        const distanceKm = haversineDistanceKm(
-          state.metadata.gps.latitude, state.metadata.gps.longitude, item.lat, item.lon
-        );
-        return !best || distanceKm < best.nearestDistanceKm
-          ? { candidateId: item.id, nearestDistanceKm: distanceKm }
-          : best;
-      }, null);
-      evidence.exif = { gpsPresent: true, ...nearestCandidate };
+      const firstGeoClipCandidate = results[0];
+      const distanceKm = haversineDistanceKm(
+        state.metadata.gps.latitude, state.metadata.gps.longitude,
+        firstGeoClipCandidate.lat, firstGeoClipCandidate.lon
+      );
+      evidence.exif = {
+        gpsPresent: true,
+        candidateId: firstGeoClipCandidate.id,
+        nearestDistanceKm: distanceKm
+      };
     } else {
       evidence.exif = { gpsPresent: false };
     }
