@@ -786,12 +786,23 @@ async function initMap() {
     maxZoom: 19
   }).setView([36.5, 138.0], 5);
 
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     minZoom: 1,
     maxZoom: 19,
     maxNativeZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
+  });
+  const gsiPhotoLayer = L.tileLayer("https://maps.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+    minZoom: 2,
+    maxZoom: 18,
+    maxNativeZoom: 18,
+    attribution: '<a href="https://maps.gsi.go.jp/">国土地理院・地理院タイル（全国最新写真）</a>'
+  });
+  osmLayer.addTo(map);
+  L.control.layers({
+    "OpenStreetMap": osmLayer,
+    "国土地理院・航空写真": gsiPhotoLayer
+  }, null, { collapsed: true }).addTo(map);
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
 
   state.map = map;
