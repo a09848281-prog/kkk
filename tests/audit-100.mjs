@@ -52,7 +52,7 @@ for (const importPath of localImports) {
 }
 
 const requiredAppTokens = [
-  "parsePhotoMetadata","analyzeImageFile","runOrbDetection","loadGeoClipModels",
+  "parsePhotoMetadata","ensureMetadataParsed","haversineDistanceKm","analyzeImageFile","runOrbDetection","loadGeoClipModels",
   "locateImageWorldwide","handleModelProgress","renderMetadata",
   "renderCandidates","updateMap","toggleExifGps","clearPhoto","initMap",
   "setBusy","setProgress","clearProgress","formatBytes","focusCandidate",
