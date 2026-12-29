@@ -20,7 +20,8 @@ import {
   matchBinaryDescriptors,
   summarizeOsmFeatures,
   fuseLocationEvidence,
-  parseOptionalCoordinate
+  parseOptionalCoordinate,
+  parseKartaViewPhotos
 } from "../src/osint-engine.js";
 
 const unitChecks = [];
@@ -182,6 +183,48 @@ check("GeoCLIP RawImage is created from direct RGBA pixel data", () => {
   assert.equal(captured.width, 2);
   assert.equal(captured.height, 1);
   assert.equal(captured.channels, 4);
+});
+
+check("KartaView public photos parse coordinates, image URLs and metadata", () => {
+  const candidate = { id: "candidate-1", lat: 35.6812, lon: 139.7671, geoRank: 1 };
+  const parsed = parseKartaViewPhotos({
+    result: { data: [
+      {
+        id: 123, lat: 35.6813, lng: 139.7672, heading: 92.5,
+        shotDate: "2025-06-01T12:00:00Z", visibility: "public",
+        fileurlProc: "http://images.example.org/123.jpg",
+        fileurlLTh: "https://images.example.org/123-thumb.jpg"
+      },
+      {
+        id: 124, lat: 37.5665, lng: 126.978, visibility: "public",
+        fileurl: "https://images.example.org/outside.jpg"
+      },
+      {
+        id: 125, lat: 35.6814, lng: 139.7673, visibility: "private",
+        fileurl: "https://images.example.org/private.jpg"
+      }
+    ] }
+  }, candidate);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].id, "123");
+  assert.equal(parsed[0].candidateId, "candidate-1");
+  assert.ok(parsed[0].distanceMeters < 100);
+  assert.equal(parsed[0].heading, 92.5);
+  assert.match(parsed[0].imageUrl, /^https:/);
+  assert.equal(parsed[0].thumbUrl, "https://images.example.org/123-thumb.jpg");
+});
+check("KartaView parser supports alternate payload shapes and excludes non-Japan coordinates", () => {
+  const parsed = parseKartaViewPhotos({
+    data: [{
+      id: 9, latitude: 35.0, longitude: 140.0,
+      fileurlTh: "https://images.example.org/a.jpg"
+    }]
+  }, { id: "candidate-2", lat: 35.001, lon: 140.001 }, 4);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].sequenceId, "");
+  assert.deepEqual(parseKartaViewPhotos({
+    result: { data: [{ id: 10, lat: 48.8, lng: 2.3, fileurl: "https://images.example.org/x.jpg" }] }
+  }, { id: "x", lat: 48.8, lon: 2.3 }), []);
 });
 
 check("OCR text is converted to safe short search phrases", () => {
