@@ -1,8 +1,8 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.9.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.9.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.9.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.9.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.9.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.10.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.10.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.10.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.10.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.10.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -397,12 +397,14 @@ function renderSceneEvidence(evidence) {
   const phrases = evidence.ocr?.phrases || [];
   if (ocr) ocr.textContent = text
     ? text.slice(0, 1600) + (text.length > 1600 ? "…" : "")
-    : "読める文字はありませんでした。看板が小さい・ぼけている・写っていない場合はOCR結果が空になります。";
+    : evidence.ocr?.skipped
+      ? "誤読防止のためOCRを省略しました。画像内に読み取れる輪郭がほとんどありません。"
+      : "信頼度65/100以上の文字は確認できませんでした。低信頼の誤読は検索に使用していません。";
 
   const status = $("sceneEvidenceStatus");
   if (status) {
     const parts = [];
-    parts.push("OCR " + (text ? "完了" : "文字なし"));
+    parts.push("OCR " + (text ? "完了・信頼度 " + (evidence.ocr?.confidence ?? "—") : evidence.ocr?.skipped ? "画像情報不足で省略" : "信頼できる文字なし"));
     parts.push("Commons " + (evidence.commons?.length || 0) + "件");
     parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
     parts.push("KartaView " + (evidence.streetView?.length || 0) + "枚");
@@ -527,12 +529,19 @@ function renderSceneEvidence(evidence) {
       info.append(title, detail);
 
       const match = document.createElement("small");
+      const matchParts = [];
       if (Number.isFinite(item.visualMatches)) {
-        match.textContent = "ORB特徴点一致 " + item.visualMatches + "件 · 類似指標 " + item.visualSimilarity + "%";
+        matchParts.push("ORB特徴点一致 " + item.visualMatches + "件");
+      }
+      if (Number.isFinite(item.geoclipImageSimilarity)) {
+        matchParts.push("GeoCLIP画像cosine " + item.geoclipImageSimilarity.toFixed(3) + "（確率ではありません）");
+      }
+      if (matchParts.length) {
+        match.textContent = matchParts.join(" · ");
       } else {
-        match.textContent = item.visualError
-          ? "画像の画素比較は不可: " + item.visualError
-          : "画像の特徴点比較結果なし";
+        match.textContent = item.visualError || item.embeddingError
+          ? "画像比較エラー: " + (item.visualError || item.embeddingError)
+          : "画像の特徴比較結果なし";
       }
       info.append(match);
       card.append(link, info);
@@ -717,9 +726,9 @@ async function compareLandmarks() {
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0)
       + (evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0);
     const streetCount = evidence.streetView?.length || 0;
-    const streetMatches = evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0;
+    const streetMatches = evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches >= 4 && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84).length || 0;
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
-      "KartaView公開道路画像 " + streetCount + "件（特徴点一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
+      "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
         + "件 · 候補は推定値です。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
