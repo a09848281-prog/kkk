@@ -442,12 +442,23 @@ function renderCandidates(results) {
         + (mapEvidence.textMatches?.length ? " · OCR地名一致 " + mapEvidence.textMatches.length : "")
       : "";
     detail.textContent = item.region + " · "
-      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5) + corroboration;
+      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5) + corroboration
+      + (Number.isFinite(item.geoClipOriginalRank) && item.geoClipOriginalRank !== item.geoRank
+        ? " · GeoCLIP元順位 #" + item.geoClipOriginalRank : "");
     info.append(title, detail);
 
     const score = document.createElement("div");
     score.className = "score";
-    score.textContent = "順位 " + item.geoRank;
+    score.textContent = item.evidence
+      ? "根拠 +" + item.evidence.combinedEvidencePoints
+      : "AI順位 #" + item.geoRank;
+    if (item.evidenceStrength) {
+      const strength = document.createElement("small");
+      strength.textContent = item.evidenceStrength;
+      strength.style.display = "block";
+      strength.style.fontSize = "9px";
+      score.append(strength);
+    }
 
     row.append(preview, info, score);
     row.addEventListener("click", () => focusCandidate(item));
