@@ -45,20 +45,23 @@ async function loadTesseract() {
 }
 
 export function extractOcrSearchPhrases(text, limit = 6) {
-  const clean = String(text || "").normalize("NFKC")
-    .replace(/[\u0000-\u001f]/g, " ")
-    .replace(/https?:\/\/\S+/gi, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const safeLines = [];
   const phrases = [];
-  for (const line of String(text || "").split(/[\r\n]+/)) {
-    const value = line.normalize("NFKC").replace(/\s+/g, " ").trim();
-    const contactLike = /(?:\b(?:tel|phone|fax|email|e-mail|postal|address)\b|電話|住所|郵便|メール|〒|@)/i.test(value);
-    const containsPhoneOrPostcode = /(?:\+?\d[\d\s().-]{7,}\d|\b\d{3}[- ]?\d{4}\b)/.test(value);
-    if (!contactLike && !containsPhoneOrPostcode && value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
+  for (const line of String(text || "").split(/[\\r\\n]+/)) {
+    const value = line.normalize("NFKC").replace(/\\s+/g, " ").trim();
+    const contactLike = /(?:\\b(?:tel|phone|fax|email|e-mail|postal|address)\\b|電話|住所|郵便|メール|〒|@)/i.test(value);
+    const containsPhoneOrPostcode = /(?:\\+?\\d[\\d\\s().-]{7,}\\d|\\b\\d{3}[- ]?\\d{4}\\b)/.test(value);
+    if (contactLike || containsPhoneOrPostcode) continue;
+    if (value) safeLines.push(value);
+    if (value.length >= 3 && value.length <= 70 && !phrases.includes(value)) phrases.push(value);
   }
-  const tokens = clean.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
+  const clean = safeLines.join(" ").normalize("NFKC")
+    .replace(/[\\u0000-\\u001f]/g, " ")
+    .replace(/https?:\\/\\/\\S+/gi, " ")
+    .replace(/\\b\\d{4,}\\b/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  const tokens = clean.match(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]{2,}|[A-Za-z][A-Za-z0-9'-]{2,}/gu) || [];
   for (const token of tokens) {
     if (!phrases.some((phrase) => phrase.includes(token))) phrases.push(token);
   }
@@ -393,6 +396,48 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
     candidateId: candidate.id, rank: index + 1, total: 0, roads: 0,
     buildings: 0, water: 0, terrain: 0, landmarks: 0, textMatches: [], nearest: [],
     warning: failures.join(" / ")
+  }));
+}
+
+export function fuseLocationEvidence(candidates, evidence = {}) {
+  const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
+  const commonsItems = Array.isArray(evidence.commons) ? evidence.commons : [];
+  const ranked = (candidates || []).map((candidate, index) => {
+    const osm = osmItems.find((item) => item.candidateId === candidate.id) || null;
+    const mapNameMatches = Math.min(4, osm?.textMatches?.length || 0);
+    const nearbyCommons = commonsItems.filter((item) => {
+      if (!Number.isFinite(item.latitude) || !Number.isFinite(item.longitude)
+        || !Number.isFinite(item.visualMatches) || item.visualMatches < 2) return false;
+      return haversineKm(candidate.lat, candidate.lon, item.latitude, item.longitude) <= 3;
+    });
+    const geoGalleryRank = Number(candidate.geoRank) || index + 1;
+    const baseRankPoints = Math.max(0, 11 - geoGalleryRank);
+    const mapNamePoints = mapNameMatches * 5;
+    const commonsGpsPoints = Math.min(2, nearbyCommons.length) * 12;
+    const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints;
+    return {
+      ...candidate,
+      osmEvidence: osm,
+      evidence: {
+        baseGeoCLIPRank: geoGalleryRank,
+        ocrMapNameMatches: mapNameMatches,
+        geotaggedVisualMatches: nearbyCommons.length,
+        baseRankPoints,
+        mapNamePoints,
+        commonsGpsPoints,
+        combinedEvidencePoints
+      }
+    };
+  });
+  ranked.sort((a, b) => b.evidence.combinedEvidencePoints - a.evidence.combinedEvidencePoints
+    || a.evidence.baseGeoCLIPRank - b.evidence.baseGeoCLIPRank);
+  return ranked.map((candidate, index) => ({
+    ...candidate,
+    geoRank: index + 1,
+    fusedRank: index + 1,
+    geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank,
+    evidenceStrength: candidate.evidence.ocrMapNameMatches || candidate.evidence.geotaggedVisualMatches
+      ? "追加根拠あり" : "GeoCLIP順位のみ"
   }));
 }
 
