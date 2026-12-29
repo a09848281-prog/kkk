@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (path) => readFileSync(resolve(root, path), "utf8");
+const html = read("index.html");
+const css = read("styles.css");
+const app = read("src/app.js");
+const wasm = read("src/wasm-engine.js");
+const ai = read("src/landmark-engine.js");
+const meta = read("src/metadata.js");
+const landmarks = JSON.parse(read("data/landmarks.json"));
+const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
+let checks = 0;
+
+function verify(condition, message) {
+  checks++;
+  assert.ok(condition, "Audit #" + checks + ": " + message);
+}
+
+const htmlIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const htmlIdSet = new Set(htmlIds);
+verify(htmlIds.length > 25, "HTML has the expected interactive controls");
+verify(htmlIds.length === htmlIdSet.size, "HTML element IDs are unique");
+
+for (const id of new Set([...app.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1]))) {
+  verify(htmlIdSet.has(id), "app.js DOM reference exists: " + id);
+}
+
+const importantIds = [
+  "fileInput","dropzone","photoPreview","previewWrap","clearPhoto",
+  "analyzeButton","orbButton","loadDinoButton","compareButton",
+  "analysisState","dimensionMetric","sizeMetric","edgeMetric","colorMetric",
+  "brightnessMetric","analysisResolution","opencvStatus","dinoStatus",
+  "metadataState","metadataRows","showExifGpsButton","gpsCoordinateText",
+  "progressWrap","progressBar","progressText","progressBytes",
+  "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
+  "toast","runtimeStatus"
+];
+for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
+
+const localImports = [...app.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map((m) => m[1]);
+for (const importPath of localImports) {
+  const cleanPath = importPath.split("?")[0];
+  verify(existsSync(resolve(root, "src", cleanPath.replace(/^\.\//, ""))),
+    "local JavaScript module exists: " + cleanPath);
+}
+
+const requiredAppTokens = [
+  "parsePhotoMetadata","analyzeImageFile","runOrbDetection","loadDinoModel",
+  "compareAgainstPublicLandmarks","handleModelProgress","renderMetadata",
+  "renderCandidates","updateMap","toggleExifGps","clearPhoto","initMap",
+  "setBusy","setProgress","clearProgress","formatBytes","focusCandidate",
+  "createObjectURL","revokeObjectURL","AbortController"
+];
+for (const token of requiredAppTokens) verify(app.includes(token), "app contains " + token);
+
+const requiredWasmTokens = [
+  "OPEN_CV_MODULE_SOURCES","loadOpenCvModuleSource","loadOpenCvClassicSource",
+  "unwrapOpenCvModule","onRuntimeInitialized","onAbort","withTimeout",
+  "hasOrbApi","KeyPointVector","ORB.create","ORB_create","detectAndCompute",
+  "makeFastBriefFallback","createBriefPattern","BRIEF_PATTERN",
+  "FAST-9","oriented BRIEF-256","descriptorRows","descriptorColumns",
+  "descriptors","finally","delete()","MAX_ANALYSIS_EDGE","getImageData",
+  "colorDiversity","edgeDensity","brightness","revokeObjectURL"
+];
+for (const token of requiredWasmTokens) verify(wasm.includes(token), "WASM engine includes " + token);
+
+const requiredAiTokens = [
+  "image-feature-extraction","Xenova/dinov2-small","device: \"wasm\"",
+  "dtype","q8","q4","progress_callback","pool: true",
+  "embeddingFromTensor","normalizeEmbedding","cosineSimilarity",
+  "extractImageVector","AbortController","findCommonsThumbnail",
+  "fetchAsObjectUrl","URL.revokeObjectURL","allowRemoteModels",
+  "allowLocalModels","numThreads","TRANSFORMERS_SOURCES"
+];
+for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
+
+const requiredMetadataTokens = [
+  "exifr","exifr.parse","exifr.gps","GPSLatitude","GPSLongitude",
+  "GPSAltitude","GPSImgDirection","DateTimeOriginal","OffsetTimeOriginal",
+  "Make","Model","LensModel","ISO","FNumber","ExposureTime",
+  "FocalLength","Orientation","Copyright","ImageDescription",
+  "hiddenLocationKeys","isValidCoordinate","SerialNumber"
+];
+for (const token of requiredMetadataTokens) verify(meta.includes(token), "metadata parser includes " + token);
+
+verify(landmarks.length >= 8, "landmark data has at least eight records");
+verify(new Set(landmarks.map((x) => x.id)).size === landmarks.length, "landmark IDs are unique");
+for (const item of landmarks) {
+  verify(typeof item.id === "string" && item.id.length > 0, "landmark ID is valid");
+  verify(typeof item.name === "string" && item.name.length > 0, item.id + " name is valid");
+  verify(typeof item.query === "string" && item.query.length > 0, item.id + " query is valid");
+  verify(typeof item.region === "string" && item.region.length > 0, item.id + " region is valid");
+  verify(Number.isFinite(item.lat) && item.lat >= -90 && item.lat <= 90, item.id + " latitude is valid");
+  verify(Number.isFinite(item.lon) && item.lon >= -180 && item.lon <= 180, item.id + " longitude is valid");
+}
+
+const requiredCssTokens = [
+  ".candidate-pin",".metadata-grid",".metadata-item",".progress-track",
+  ".progress-bytes","#map",".map-summary",".map-legend",
+  ".candidate:hover",".gps-actions"
+];
+for (const token of requiredCssTokens) verify(css.includes(token), "style rule exists: " + token);
+
+verify(html.includes("WASM CPU"), "UI specifies WASM CPU runtime");
+verify(!/navigator\.gpu|requestAdapter\s*\(/i.test(app + wasm + ai), "WebGPU is not referenced in application runtime");
+verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
+verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
+verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");
+verify(workflows.includes("tests/unit.mjs"), "CI runs unit tests");
+verify(workflows.includes("tests/audit-100.mjs"), "CI runs 100-point audit");
+verify(existsSync(resolve(root, "assets/favicon.svg")), "favicon exists");
+verify(existsSync(resolve(root, ".nojekyll")), "GitHub Pages nojekyll marker exists");
+verify(existsSync(resolve(root, "tests/smoke.mjs")), "smoke test exists");
+verify(existsSync(resolve(root, "package.json")), "project package metadata exists");
+
+assert.ok(checks >= 100, "Expected at least 100 distinct audit assertions; got " + checks);
+console.log("NOVA GEO 100-point code audit passed:", checks, "assertions.");
