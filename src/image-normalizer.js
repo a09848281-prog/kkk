@@ -1,6 +1,6 @@
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
-const MAX_NORMALIZED_EDGE = 3072;
-const MAX_SOURCE_PIXELS = 50_000_000;
+const MAX_NORMALIZED_EDGE = 2048;
+const MAX_SOURCE_PIXELS = 30_000_000;
 
 const EXTENSION_FORMATS = {
   jpg: "jpeg", jpeg: "jpeg", jpe: "jpeg",
