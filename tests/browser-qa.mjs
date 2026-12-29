@@ -117,10 +117,15 @@ try {
 
   const png = makeNoisePng();
   await page.locator("#fileInput").setInputFiles({
-    name: "synthetic-noise.png",
-    mimeType: "image/png",
+    name: "synthetic-noise.jpg",
+    mimeType: "image/jpeg",
     buffer: png
   });
+  await page.waitForFunction(() => document.querySelector("#formatMetric")?.textContent.includes("PNG → JPEG"),
+    null, { timeout: 30000 });
+  const formatStatus = await page.locator("#formatMetric").innerText();
+  assert.match(formatStatus, /PNG → JPEG/);
+  assert.match(formatStatus, /不一致検出/);
 
   await page.locator("#analyzeButton").click();
   await page.waitForFunction(() => document.querySelector("#analysisState")?.textContent === "完了", null, { timeout: 45000 });
@@ -158,6 +163,7 @@ try {
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
     dimensions,
+    formatStatus,
     orbStatus,
     aiStatus,
     predictions: predictionCount, firstPrediction, searchMode: "Japan-only coarse-to-fine"
