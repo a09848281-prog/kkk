@@ -26,11 +26,25 @@ function toProgressInfo(info) {
   };
 }
 
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function importTransformers() {
   const errors = [];
   for (const source of TRANSFORMERS_SOURCES) {
     try {
-      const module = await import(source);
+      const module = await withTimeout(
+        import(source),
+        30000,
+        "Transformers.jsの取得が30秒でタイムアウトしました: " + source
+      );
       if (typeof module.pipeline !== "function") throw new Error("Transformers.jsのpipeline APIが見つかりません。");
       return module;
     } catch (error) {
@@ -54,11 +68,15 @@ export async function loadDinoModel(onProgress = () => {}) {
     for (const dtype of ["q8", "q4"]) {
       try {
         onProgress({ status: "runtime", message: "DINOv2-small / WASM (" + dtype.toUpperCase() + ") を準備中…" });
-        const extractor = await pipeline("image-feature-extraction", "Xenova/dinov2-small", {
-          device: "wasm",
-          dtype,
-          progress_callback: (info) => onProgress(toProgressInfo(info))
-        });
+        const extractor = await withTimeout(
+          pipeline("image-feature-extraction", "Xenova/dinov2-small", {
+            device: "wasm",
+            dtype,
+            progress_callback: (info) => onProgress(toProgressInfo(info))
+          }),
+          240000,
+          "DINOv2-small " + dtype.toUpperCase() + " のモデル取得・初期化が4分でタイムアウトしました。"
+        );
         onProgress({ status: "ready", message: "DINOv2-small " + dtype.toUpperCase() + " / WASM の読み込みが完了しました。" });
         return extractor;
       } catch (error) {
@@ -122,10 +140,18 @@ export async function extractImageVector(extractor, imageInput) {
   try {
     // ImageFeatureExtractionPipeline uses the pool option; pooling/normalize
     // are not supported options for this pipeline.
-    output = await extractor(imageInput, { pool: true });
+    output = await withTimeout(
+      extractor(imageInput, { pool: true }),
+      90000,
+      "DINOv2画像特徴抽出が90秒でタイムアウトしました。"
+    );
   } catch (pooledError) {
     try {
-      output = await extractor(imageInput);
+      output = await withTimeout(
+        extractor(imageInput),
+        90000,
+        "DINOv2画像特徴抽出（raw）が90秒でタイムアウトしました。"
+      );
     } catch (rawError) {
       throw new Error("画像のAI特徴抽出に失敗しました。pool: "
         + (pooledError?.message || String(pooledError)) + " / raw: "
