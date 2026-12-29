@@ -77,6 +77,26 @@ await checkAsync("Image format detection accepts an empty browser MIME type from
   assert.equal(result.format, "tiff");
   assert.equal(result.detectedBy, "拡張子");
 });
+await checkAsync("HEIC and AVIF brand signatures are detected independently of the file extension", async () => {
+  const heic = new Blob([new Uint8Array([
+    0,0,0,24, 0x66,0x74,0x79,0x70, 0x68,0x65,0x69,0x63, 0,0,0,0, 0x68,0x65,0x69,0x63
+  ])], { type: "" });
+  Object.defineProperty(heic, "name", { value: "unknown.bin" });
+  assert.equal((await identifyImageFile(heic)).format, "heic");
+
+  const avif = new Blob([new Uint8Array([
+    0,0,0,24, 0x66,0x74,0x79,0x70, 0x61,0x76,0x69,0x66, 0,0,0,0, 0x61,0x76,0x69,0x66
+  ])], { type: "" });
+  Object.defineProperty(avif, "name", { value: "unknown.bin" });
+  assert.equal((await identifyImageFile(avif)).format, "avif");
+});
+await checkAsync("TIFF byte order signature is detected when browser MIME is empty", async () => {
+  const file = new Blob([new Uint8Array([0x49,0x49,0x2a,0,8,0,0,0])], { type: "" });
+  Object.defineProperty(file, "name", { value: "scan.unknown" });
+  const result = await identifyImageFile(file);
+  assert.equal(result.format, "tiff");
+  assert.equal(result.detectedBy, "ファイル内容");
+});
 await checkAsync("Image format detection rejects a non-image file without a known image extension", async () => {
   const file = new Blob(["not an image"], { type: "text/plain" });
   Object.defineProperty(file, "name", { value: "notes.txt" });
