@@ -730,7 +730,11 @@ async function compareLandmarks() {
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0)
       + (evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0);
     const streetCount = evidence.streetView?.length || 0;
-    const streetMatches = evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches >= 4 && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84).length || 0;
+    const streetMatches = evidence.streetView?.filter((item) =>
+      Number.isFinite(item.visualMatches) && item.visualMatches >= 4
+      && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
+      && Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78
+    ).length || 0;
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
       "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP＋DINOv2一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
         + "件 · 候補は推定値です。");
