@@ -149,6 +149,11 @@ try {
   assert.equal(aiStatus, "準備完了", "GeoCLIP Q4 models should initialize successfully");
 
   await page.locator("#compareButton").click();
+  await page.waitForFunction(() => {
+    const wrap = document.querySelector("#progressWrap");
+    const text = document.querySelector("#progressText")?.textContent || "";
+    return wrap && !wrap.classList.contains("hidden") && /位置推定|GeoCLIP|画像を解析/.test(text);
+  }, null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll("#candidateResults .candidate").length === 10,
     null, { timeout: 1200000 });
   const predictionCount = await page.locator("#candidateResults .candidate").count();
@@ -166,6 +171,7 @@ try {
     formatStatus,
     orbStatus,
     aiStatus,
+    progressStarted: true,
     predictions: predictionCount, firstPrediction, searchMode: "Japan-only coarse-to-fine"
   });
 } finally {
