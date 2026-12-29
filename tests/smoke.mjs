@@ -32,6 +32,7 @@ assert.match(metadata, /full\.esm\.mjs/);
 assert.ok(existsSync("src/metadata.js"));
 assert.match(html, /id="metadataRows"/);
 assert.match(html, /id="showExifGpsButton"/);
+assert.match(html, /image\\/heic/);
 assert.match(app, /progress_total/);
 assert.match(app, /maxZoom:\s*19/);
 assert.match(app, /image\/jpeg/);
