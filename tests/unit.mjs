@@ -5,13 +5,23 @@ import {
 import {
   normalizeEmbedding,
   embeddingFromTensor,
-  cosineSimilarity
+  cosineSimilarity,
+  extractImageVector
 } from "../src/landmark-engine.js";
 
 const unitChecks = [];
 function check(name, fn) {
   try {
     fn();
+    unitChecks.push({ name, ok: true });
+  } catch (error) {
+    unitChecks.push({ name, ok: false, error: error.message });
+    throw error;
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn();
     unitChecks.push({ name, ok: true });
   } catch (error) {
     unitChecks.push({ name, ok: false, error: error.message });
@@ -58,6 +68,26 @@ check("non-finite values are rejected", () => {
 });
 check("empty tensor is rejected", () => {
   assert.throws(() => embeddingFromTensor({ data: new Float32Array(0), dims: [1, 0] }), /返されません/);
+});
+await checkAsync("image feature extractor uses the supported pool option", async () => {
+  let receivedOptions;
+  const vector = await extractImageVector(async (_input, options) => {
+    receivedOptions = options;
+    return { data: new Float32Array([3, 4]), dims: [1, 2] };
+  }, "synthetic-image");
+  assert.equal(receivedOptions.pool, true);
+  assert.equal(vector.length, 2);
+  assert.ok(Math.abs(vector[0] - 0.6) < 1e-6);
+});
+await checkAsync("image feature extractor falls back to raw CLS tensor", async () => {
+  let calls = 0;
+  const vector = await extractImageVector(async () => {
+    calls++;
+    if (calls === 1) throw new Error("pool unsupported");
+    return { data: new Float32Array([1, 0, 0, 0, 9, 9, 9, 9]), dims: [1, 2, 4] };
+  }, "synthetic-image");
+  assert.equal(calls, 2);
+  assert.deepEqual(Array.from(vector), [1, 0, 0, 0]);
 });
 
 // Exercise the pure-JavaScript detector without a browser or a native OpenCV install.
