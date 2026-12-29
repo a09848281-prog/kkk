@@ -12,7 +12,8 @@ import {
 import {
   extractOcrSearchPhrases,
   matchBinaryDescriptors,
-  summarizeOsmFeatures
+  summarizeOsmFeatures,
+  fuseLocationEvidence
 } from "../src/osint-engine.js";
 
 const unitChecks = [];
@@ -50,6 +51,28 @@ check("FAST-BRIEF descriptor matcher recognizes identical binary features", () =
   assert.equal(score.matches, 2);
   assert.equal(score.similarity, 100);
 });
+check("Evidence fusion promotes a candidate with a geotagged visual match", () => {
+  const candidates = [
+    { id: "a", lat: 35, lon: 139, geoRank: 1 },
+    { id: "b", lat: 35.001, lon: 139.001, geoRank: 2 }
+  ];
+  const ranked = fuseLocationEvidence(candidates, {
+    commons: [{ latitude: 35.0011, longitude: 139.0011, visualMatches: 5 }],
+    osm: []
+  });
+  assert.equal(ranked[0].id, "b");
+  assert.equal(ranked[0].geoClipOriginalRank, 2);
+  assert.equal(ranked[0].evidence.geotaggedVisualMatches, 1);
+});
+check("Evidence fusion preserves GeoCLIP order without corroborating evidence", () => {
+  const ranked = fuseLocationEvidence([
+    { id: "a", lat: 0, lon: 0, geoRank: 1 },
+    { id: "b", lat: 1, lon: 1, geoRank: 2 }
+  ]);
+  assert.deepEqual(ranked.map((item) => item.id), ["a", "b"]);
+  assert.equal(ranked[0].evidenceStrength, "GeoCLIP順位のみ");
+});
+
 check("OSM feature summary counts buildings and matches OCR names", () => {
   const summary = summarizeOsmFeatures([
     { type: "node", id: 1, lat: 35, lon: 135, tags: { name: "京都駅", highway: "bus_stop" } },
