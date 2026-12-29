@@ -11,6 +11,7 @@ import {
   extractImageVector,
   haversineDistanceKm,
   rawImageFromCanvas,
+  assessPhotoInformation,
   isJapanCoordinate,
   isJapanLandCoordinate,
   createJapanRefinementGrid
@@ -451,6 +452,11 @@ try {
     const signal = measureImageTextSignal({ width: 640, height: 480 });
     assert.equal(signal.usable, false);
     assert.equal(signal.reason, "ほぼ単色・低情報画像");
+  });
+  check("GeoCLIP location model refuses to guess on a blank white photo", () => {
+    const signal = assessPhotoInformation({ width: 640, height: 480 });
+    assert.equal(signal.usable, false);
+    assert.equal(signal.reason, "ほぼ単色、ぼけ、または低情報画像");
   });
   globalThis.document = previousSignalDocument;
 
