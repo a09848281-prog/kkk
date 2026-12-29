@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.7.0">
+  <link rel="stylesheet" href="./styles.css?v=0.8.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.7.0"></script>
+  <script type="module" src="./src/app.js?v=0.8.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.7.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.8.0</span></div>
   </header>
 
   <main class="layout">
@@ -34,10 +34,10 @@
       <div class="panel upload-panel">
         <div class="panel-heading">
           <div><span class="step">01</span><h2>写真を選択</h2></div>
-          <span class="subtle">JPEG / PNG / WebP / AVIF / HEIC / TIFF</span>
+          <span class="subtle">JPEG / PNG / WebP / AVIF / HEIC / TIFF / GIF / BMP</span>
         </div>
         <label class="dropzone" id="dropzone" for="fileInput">
-          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff,image/x-tiff,image/heic-sequence,image/heif-sequence">
+          <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.tif,.tiff,.gif,.bmp,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff,image/x-tiff,image/heic-sequence,image/heif-sequence,image/gif,image/bmp">
           <span class="upload-icon">＋</span>
           <strong>写真を選択、またはここにドロップ</strong>
           <small>写真本体はこのブラウザ内だけで処理します</small>
@@ -69,6 +69,7 @@
           <div class="detail-line"><span>EXIF情報</span><b id="exifMetric">未確認</b></div>
           <div class="detail-line"><span>GPSタグ</span><b id="gpsMetric">未確認</b></div>
           <div class="detail-line"><span>解析解像度</span><b id="analysisResolution">—</b></div>
+          <div class="detail-line"><span>形式判定・変換</span><b id="formatMetric">—</b></div>
           <div class="detail-line"><span>平均輝度</span><b id="brightnessMetric">—</b></div>
           <div class="detail-line"><span>処理方式</span><b>Canvas / JavaScript</b></div>
         </div>
