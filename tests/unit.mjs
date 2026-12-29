@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import {
+  makeFastBriefFallback
+} from "../src/wasm-engine.js";
+import {
+  normalizeEmbedding,
+  embeddingFromTensor,
+  cosineSimilarity
+} from "../src/landmark-engine.js";
+
+const unitChecks = [];
+function check(name, fn) {
+  try {
+    fn();
+    unitChecks.push({ name, ok: true });
+  } catch (error) {
+    unitChecks.push({ name, ok: false, error: error.message });
+    throw error;
+  }
+}
+
+check("L2 normalization returns Float32Array", () => {
+  const result = normalizeEmbedding([3, 4]);
+  assert.ok(result instanceof Float32Array);
+  assert.ok(Math.abs(Math.hypot(...result) - 1) < 1e-6);
+});
+check("L2 normalization handles negative values", () => {
+  const result = normalizeEmbedding([-2, 2]);
+  assert.ok(Math.abs(result[0] + Math.SQRT1_2) < 1e-6);
+});
+check("embedding extraction supports pooled [1, hidden] tensor", () => {
+  const result = embeddingFromTensor({ data: new Float32Array([3, 4]), dims: [1, 2] });
+  assert.equal(result.length, 2);
+  assert.ok(Math.abs(result[1] - 0.8) < 1e-6);
+});
+check("embedding extraction uses CLS token for raw [1, tokens, hidden]", () => {
+  const result = embeddingFromTensor({
+    data: new Float32Array([1, 0, 0, 0, 9, 9, 9, 9, 8, 8, 8, 8]),
+    dims: [1, 3, 4]
+  });
+  assert.equal(result.length, 4);
+  assert.deepEqual(Array.from(result), [1, 0, 0, 0]);
+});
+check("cosine similarity of identical normalized vectors is one", () => {
+  assert.ok(Math.abs(cosineSimilarity([1, 0], [1, 0]) - 1) < 1e-8);
+});
+check("cosine similarity of orthogonal vectors is zero", () => {
+  assert.ok(Math.abs(cosineSimilarity([1, 0], [0, 1])) < 1e-8);
+});
+check("cosine similarity rejects mismatched dimensions", () => {
+  assert.equal(cosineSimilarity([1, 0], [1]), -1);
+});
+check("zero vector is rejected", () => {
+  assert.throws(() => normalizeEmbedding([0, 0]), /大きさが0/);
+});
+check("non-finite values are rejected", () => {
+  assert.throws(() => normalizeEmbedding([1, Number.NaN]), /不正な数値/);
+});
+check("empty tensor is rejected", () => {
+  assert.throws(() => embeddingFromTensor({ data: new Float32Array(0), dims: [1, 0] }), /返されません/);
+});
+
+// Exercise the pure-JavaScript detector without a browser or a native OpenCV install.
+const previousDocument = globalThis.document;
+globalThis.document = {
+  createElement(tag) {
+    assert.equal(tag, "canvas");
+    const canvas = { width: 0, height: 0 };
+    canvas.getContext = () => ({
+      drawImage() {},
+      getImageData() {
+        const width = canvas.width;
+        const height = canvas.height;
+        const data = new Uint8ClampedArray(width * height * 4);
+        let seed = 123456789;
+        for (let p = 0; p < width * height; p++) {
+          seed = (1664525 * seed + 1013904223) >>> 0;
+          const value = (seed >>> 24) & 255;
+          const offset = p * 4;
+          data[offset] = value;
+          data[offset + 1] = value;
+          data[offset + 2] = value;
+          data[offset + 3] = 255;
+        }
+        return { data, width, height };
+      }
+    });
+    return canvas;
+  }
+};
+
+try {
+  const fakeCanvas = { width: 192, height: 192 };
+  const result = makeFastBriefFallback(fakeCanvas, 200);
+  check("FAST fallback reports an engine name", () => {
+    assert.match(result.engine, /FAST-9 \+ oriented BRIEF-256/);
+  });
+  check("FAST fallback returns a bounded number of points", () => {
+    assert.ok(result.keypoints >= 0 && result.keypoints <= 200);
+  });
+  check("BRIEF descriptor rows equal keypoint count", () => {
+    assert.equal(result.descriptorRows, result.keypoints);
+  });
+  check("BRIEF descriptor width is 32 bytes", () => {
+    assert.equal(result.descriptorColumns, 32);
+  });
+  check("BRIEF descriptor payload has exact byte count", () => {
+    assert.equal(result.descriptors.length, result.keypoints * 32);
+  });
+  check("fallback is clearly labelled as fallback", () => {
+    assert.equal(result.fallback, true);
+  });
+  check("small canvases safely return zero features", () => {
+    const small = makeFastBriefFallback({ width: 8, height: 8 }, 10);
+    assert.equal(small.keypoints, 0);
+    assert.equal(small.descriptors.length, 0);
+  });
+  check("fallback dimensions are preserved for small input", () => {
+    assert.equal(result.imageWidth, 192);
+    assert.equal(result.imageHeight, 192);
+  });
+  check("descriptor output is compact typed byte storage", () => {
+    assert.ok(result.descriptors instanceof Uint8Array);
+  });
+} finally {
+  if (previousDocument === undefined) delete globalThis.document;
+  else globalThis.document = previousDocument;
+}
+
+console.log("NOVA GEO unit tests passed:", unitChecks.length, "checks.");
