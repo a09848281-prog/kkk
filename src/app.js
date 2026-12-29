@@ -1,5 +1,5 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.5.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.5.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.6.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.6.0";
 import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.6.0";
 import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.6.0";
 
