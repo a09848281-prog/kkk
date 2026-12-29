@@ -79,7 +79,7 @@ const requiredAiTokens = [
   "model_file_name: \"vision_model\"","model_file_name: \"location_model\"",
   "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
   "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
-  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",
+  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm","assessPhotoInformation","extractGeoClipImageEmbedding",
   "RawImage.fromCanvas","rawImageFromCanvas","createMultiCropCanvases","multiCrop",
   "isJapanCoordinate","isJapanLandCoordinate","createJapanRefinementGrid",
   "全国粗探索","地域再探索","詳細再探索","JAPAN_BOUNDS",
@@ -91,7 +91,7 @@ const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
   "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
-  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches"
+  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","measureImageTextSignal","geoclipImageSimilarity","reverseBestIndex"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
@@ -135,9 +135,14 @@ verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
 verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
 verify(ai.includes("BATCH_SIZE = 256"), "mobile inference batch size is reduced");
+verify(ai.includes("ほぼ単色、ぼけ、または低情報画像"), "featureless photos are rejected instead of guessed");
+verify(ai.includes("nearestDistance <= 5"), "landmark names require a nearby coordinate match");
 verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to the browser");
 verify(ai.includes("selectSpatiallyDistinct(coarse, 14"), "coarse-to-regional seed count is bounded");
 verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed count is bounded");
+verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
+verify(osint.includes("geoclipImageSimilarity >= 0.84"), "street imagery requires high semantic similarity");
+verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(existsSync(resolve(root, "src/image-normalizer.js")), "image normalization module exists");
 for (const token of ["identifyImageFile","detectSignature","normalizeImageFile","heic2any","UTIF","@jsquash/avif","MAX_FILE_BYTES","image/jpeg"]) {
