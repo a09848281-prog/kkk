@@ -34,10 +34,10 @@
       <div class="panel upload-panel">
         <div class="panel-heading">
           <div><span class="step">01</span><h2>写真を選択</h2></div>
-          <span class="subtle">JPEG / PNG / WebP / AVIF</span>
+          <span class="subtle">JPEG / PNG / WebP / AVIF / HEIC / TIFF</span>
         </div>
         <label class="dropzone" id="dropzone" for="fileInput">
-          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif">
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff,image/x-tiff">
           <span class="upload-icon">＋</span>
           <strong>写真を選択、またはここにドロップ</strong>
           <small>写真はこのブラウザ内でのみ読み込みます</small>
@@ -50,7 +50,7 @@
           <button class="button primary" id="analyzeButton" type="button" disabled>画像をローカル解析</button>
           <button class="button secondary" id="orbButton" type="button" disabled>ORB特徴点解析</button>
         </div>
-        <p class="microcopy">ORBはOpenCV.jsのWASM版を必要時に読み込みます。外部へ写真を送信せずに特徴点数を計測します。</p>
+        <p class="microcopy">ORBはOpenCV.jsのWASM版を必要時に3つのCDNから順に読み込みます。外部へ写真を送信せずに特徴点数を計測します。</p>
       </div>
 
       <div class="panel results-panel">
