@@ -319,7 +319,7 @@ async function embedRawImage(models, input, label = "写真") {
     if (input && typeof input.getContext === "function") {
       // Use RawImage.fromCanvas instead of URL/object-URL fetch. This avoids
       // the reported pool/raw "Failed to fetch" path on mobile browsers.
-      image = models.RawImage.fromCanvas(input);
+      image = await models.RawImage.fromCanvas(input);
     } else if (typeof Blob !== "undefined" && input instanceof Blob) {
       image = await withTimeout(models.RawImage.fromBlob(input), 90000,
         label + "のデコードが90秒でタイムアウトしました。");
