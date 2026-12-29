@@ -266,7 +266,7 @@ function createBriefPattern() {
 
 const BRIEF_PATTERN = createBriefPattern();
 
-export function makeFastBriefFallback(canvas, maxPoints = 800) {
+function makeFastBriefFallback(canvas, maxPoints = 800) {
   if (!canvas || !canvas.width || !canvas.height) throw new Error("特徴点解析用画像が空です。");
   const maxEdge = 720;
   const scale = Math.min(1, maxEdge / Math.max(canvas.width, canvas.height));
