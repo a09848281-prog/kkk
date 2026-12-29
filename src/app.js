@@ -1,6 +1,6 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.2.1";
-import { parsePhotoMetadata } from "./metadata.js?v=0.2.1";
-import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.2.1";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.3.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.3.0";
+import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -214,16 +214,25 @@ async function runOrb() {
   try {
     if (!state.analysis) state.analysis = await analyzeImageFile(state.file);
     const result = await runOrbDetection(state.analysis.canvas, (message) => {
-      if (message.startsWith("OpenCV.js取得中")) setProgress(8, message);
+      if (message.startsWith("OpenCV")) setProgress(8, message);
       else if (message.includes("初期化完了")) setProgress(55, message);
       else if (message.includes("変換中")) setProgress(68, message);
       else if (message.includes("検出中")) setProgress(82, message);
+      else if (message.includes("代替")) setProgress(85, message);
       setMetric("opencvStatus", message);
     });
-    setProgress(100, "ORB特徴点解析が完了しました。");
-    setMetric("opencvStatus", result.keypoints.toLocaleString() + " 点検出");
-    toast("ORB特徴点: " + result.keypoints.toLocaleString() + "点 / " + result.engine);
-    window.setTimeout(clearProgress, 2200);
+    if (result.fallback) {
+      setProgress(100, "代替エンジンで特徴点解析が完了しました。",
+        "OpenCV: " + (result.warning || "利用不可") + " · BRIEF descriptor: " + formatBytes(result.descriptors?.byteLength || 0));
+      setMetric("opencvStatus", "JS代替 " + result.keypoints.toLocaleString() + " 点");
+      toast("OpenCVが利用できなかったため、JavaScript FAST + BRIEFで " + result.keypoints.toLocaleString() + " 点を検出しました。");
+    } else {
+      setProgress(100, "OpenCV ORB特徴点解析が完了しました。",
+        result.descriptorRows + " × " + result.descriptorColumns + " descriptor");
+      setMetric("opencvStatus", "OpenCV " + result.keypoints.toLocaleString() + " 点");
+      toast("OpenCV ORB特徴点: " + result.keypoints.toLocaleString() + "点を検出しました。");
+    }
+    window.setTimeout(clearProgress, 5000);
   } catch (error) {
     setMetric("opencvStatus", "エラー");
     setProgress(0, "OpenCV解析に失敗しました。");
@@ -269,12 +278,12 @@ function handleModelProgress(info) {
 async function loadAiModel() {
   setBusy(loadDinoButton, true, "AIモデル取得中…");
   setMetric("dinoStatus", "取得中");
-  setProgress(2, "WASMランタイムとDINOv2-smallを準備中…", "初回は大きなファイルをダウンロードします。");
+  setProgress(2, "WASMランタイムとDINOv2-smallを準備中…", "q8量子化モデルは約25 MBです。初回はランタイムも取得します。");
   try {
     await loadDinoModel(handleModelProgress);
     state.dinoReady = true;
     setMetric("dinoStatus", "準備完了");
-    setProgress(100, "DINOv2-small / WASM 準備完了", "モデルはブラウザキャッシュに保存される場合があります。");
+    setProgress(100, "DINOv2-small / WASM 準備完了", "モデルとランタイムはブラウザキャッシュに保存される場合があります。");
     toast("WASM AIモデルを読み込みました。");
     window.setTimeout(clearProgress, 3000);
   } catch (error) {
