@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   makeFastBriefFallback
 } from "../src/wasm-engine.js";
+import { identifyImageFile } from "../src/image-normalizer.js";
 import {
   normalizeEmbedding,
   embeddingFromTensor,
@@ -58,6 +59,28 @@ check("Commons EXIF GPS hemisphere references preserve west and south signs", ()
 });
 check("Commons EXIF rational GPS coordinates accept arrays", () => {
   assert.ok(Math.abs(parseOptionalCoordinate([35, 40, 52.45], -90, 90) - 35.681236) < 0.00001);
+});
+
+
+await checkAsync("Image format detection trusts binary signature over a misleading extension and MIME", async () => {
+  const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16])], { type: "image/png" });
+  Object.defineProperty(file, "name", { value: "photo.png" });
+  const result = await identifyImageFile(file);
+  assert.equal(result.format, "jpeg");
+  assert.equal(result.detectedBy, "ファイル内容");
+  assert.equal(result.mismatch, true);
+});
+await checkAsync("Image format detection accepts an empty browser MIME type from the extension", async () => {
+  const file = new Blob([new Uint8Array([0, 0, 0, 0])], { type: "" });
+  Object.defineProperty(file, "name", { value: "scanned-photo.TIFF" });
+  const result = await identifyImageFile(file);
+  assert.equal(result.format, "tiff");
+  assert.equal(result.detectedBy, "拡張子");
+});
+await checkAsync("Image format detection rejects a non-image file without a known image extension", async () => {
+  const file = new Blob(["not an image"], { type: "text/plain" });
+  Object.defineProperty(file, "name", { value: "notes.txt" });
+  await assert.rejects(() => identifyImageFile(file), /画像形式を判定できません/);
 });
 
 check("Coarse Japan bounds include Japanese islands before exact polygon filtering", () => {
