@@ -13,6 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,8 +24,14 @@ jobs:
           node --check src/app.js
           node --check src/wasm-engine.js
           node --check src/landmark-engine.js
-      - name: Run unit and static audit tests
+      - name: Install Playwright
+        run: npm install
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run unit and 100-point static audit
         run: npm test
+      - name: Run Chromium integration test
+        run: npm run test:browser
       - name: Validate landmark catalog
         run: |
           python - <<'PY'
