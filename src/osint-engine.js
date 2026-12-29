@@ -325,27 +325,51 @@ export function matchBinaryDescriptors(query, reference) {
   const rowsB = Number(reference?.descriptorRows) || 0;
   const columns = Math.min(Number(query?.descriptorColumns) || 0, Number(reference?.descriptorColumns) || 0);
   if (!a?.length || !b?.length || rowsA < 2 || rowsB < 2 || columns !== 32) {
-    return { matches: 0, similarity: 0 };
+    return { matches: 0, similarity: 0, mutual: true };
   }
+
+  // Build reference-to-query nearest neighbours first, then require mutual
+  // nearest matching and Lowe's ratio in both directions. This reduces
+  // accidental BRIEF collisions in repetitive foliage, windows and road texture.
+  const reverseBestDistance = new Uint16Array(rowsB);
+  const reverseBestIndex = new Int32Array(rowsB);
+  reverseBestDistance.fill(257);
+  reverseBestIndex.fill(-1);
+  for (let j = 0; j < rowsB; j++) {
+    const offsetB = j * columns;
+    for (let i = 0; i < rowsA; i++) {
+      const distance = hammingDistance(a, i * columns, b, offsetB, columns);
+      if (distance < reverseBestDistance[j]) {
+        reverseBestDistance[j] = distance;
+        reverseBestIndex[j] = i;
+      }
+    }
+  }
+
+  const maxDistance = 76;
   let good = 0;
-  const maxDistance = 82;
   for (let i = 0; i < rowsA; i++) {
     const offsetA = i * columns;
-    let best = 257, second = 257;
+    let best = 257, second = 257, bestIndex = -1;
     for (let j = 0; j < rowsB; j++) {
       const distance = hammingDistance(a, offsetA, b, j * columns, columns);
       if (distance < best) {
         second = best;
         best = distance;
+        bestIndex = j;
       } else if (distance < second) {
         second = distance;
       }
     }
-    if (best <= maxDistance && best < second * 0.78) good++;
+    if (bestIndex >= 0 && best <= maxDistance && best < second * 0.72
+      && reverseBestIndex[bestIndex] === i && reverseBestDistance[bestIndex] === best) {
+      good++;
+    }
   }
   return {
     matches: good,
-    similarity: Number((good / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2))
+    similarity: Number((good / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2)),
+    mutual: true
   };
 }
 
