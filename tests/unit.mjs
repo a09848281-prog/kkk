@@ -255,6 +255,24 @@ check("Evidence fusion promotes a candidate with a geotagged visual match", () =
   assert.equal(ranked[0].geoClipOriginalRank, 2);
   assert.equal(ranked[0].evidence.geotaggedVisualMatches, 1);
 });
+check("KartaView visual descriptor matches can support a candidate without overriding unmatched scenes", () => {
+  const candidates = [
+    { id: "street-a", lat: 35.0, lon: 139.0, geoRank: 1 },
+    { id: "street-b", lat: 35.1, lon: 139.1, geoRank: 2 }
+  ];
+  const ranked = fuseLocationEvidence(candidates, {
+    streetView: [{
+      candidateId: "street-b",
+      visualMatches: 8,
+      visualSimilarity: 4.5
+    }]
+  });
+  assert.equal(ranked[0].id, "street-b");
+  assert.equal(ranked[0].evidence.streetVisualMatches, 1);
+  assert.equal(ranked[0].evidence.streetViewPoints, 5);
+  assert.equal(ranked[0].evidenceStrength, "追加根拠あり");
+});
+
 check("Evidence fusion preserves GeoCLIP order without corroborating evidence", () => {
   const ranked = fuseLocationEvidence([
     { id: "a", lat: 0, lon: 0, geoRank: 1 },
