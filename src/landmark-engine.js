@@ -10,10 +10,10 @@ const PROCESSOR_ID = "openai/clip-vit-large-patch14";
 const GALLERY_URL = "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json";
 const MODEL_WEIGHT_ESTIMATE_MB = 236.8;
 const LOGIT_SCALE = Math.exp(3.681034803390503);
-const BATCH_SIZE = 512;
+const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.7.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetch(new URL("../data/landmarks.json?v=0.9.0", import.meta.url), { cache: "no-cache" });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
@@ -344,7 +344,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.7.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.9.0", import.meta.url);
     const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
       "日本の陸地境界データ取得が45秒でタイムアウトしました。");
     if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
@@ -401,6 +401,27 @@ export function createJapanRefinementGrid(seeds, polygons, options = {}) {
   return [...result.values()];
 }
 
+async function filterJapanGallery(coordinates, polygons, onProgress) {
+  const result = [];
+  const total = coordinates.length;
+  const chunkSize = 2048;
+  for (let start = 0; start < total; start += chunkSize) {
+    const end = Math.min(total, start + chunkSize);
+    for (let index = start; index < end; index++) {
+      const [lat, lon] = coordinates[index];
+      if (isJapanLandCoordinate(lat, lon, polygons)) {
+        result.push({ lat, lon, stage: "全国粗探索" });
+      }
+    }
+    const percent = (end / Math.max(1, total)) * 6;
+    progress(onProgress, "gallery",
+      "日本の陸地内候補を確認中… " + end.toLocaleString() + " / " + total.toLocaleString(),
+      { progress: percent, index: end, count: total, matched: result.length });
+    await delay(0);
+  }
+  return result;
+}
+
 function createMultiCropCanvases(source, enabled = true) {
   if (!enabled || !source || typeof source.getContext !== "function") return [source];
   const width = source.width, height = source.height;
@@ -408,13 +429,19 @@ function createMultiCropCanvases(source, enabled = true) {
   const side = Math.min(width, height);
   const maxOriginX = Math.max(0, width - side);
   const maxOriginY = Math.max(0, height - side);
-  const points = [
-    [Math.round(maxOriginX / 2), Math.round(maxOriginY / 2)],
-    [0, 0],
-    [maxOriginX, 0],
-    [0, maxOriginY],
-    [maxOriginX, maxOriginY]
-  ];
+  // Three balanced crops keep context while reducing vision-model inference
+  // and peak memory by 40% compared with the previous five-crop pass.
+  const points = maxOriginX >= maxOriginY
+    ? [
+        [Math.round(maxOriginX / 2), 0],
+        [0, 0],
+        [maxOriginX, 0]
+      ]
+    : [
+        [0, Math.round(maxOriginY / 2)],
+        [0, 0],
+        [0, maxOriginY]
+      ];
   const unique = new Set();
   const crops = [];
   for (const [sx, sy] of points) {
@@ -645,9 +672,9 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   const limit = Number.isInteger(options.maxGalleryEntries)
     ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
     : allCoordinates.length;
-  const japanCoordinates = allCoordinates.slice(0, limit)
-    .filter(([lat, lon]) => isJapanLandCoordinate(lat, lon, landPolygons))
-    .map(([lat, lon]) => ({ lat, lon, stage: "全国粗探索" }));
+  const japanCoordinates = await filterJapanGallery(
+    allCoordinates.slice(0, limit), landPolygons, onProgress
+  );
 
   if (japanCoordinates.length < 1) {
     throw new Error("GeoCLIP GPSギャラリー内に日本の陸地候補がありません（"
@@ -660,7 +687,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     models, imageVector, japanCoordinates, onProgress,
     "全国粗探索", 8, 48
   );
-  const coarseSeeds = selectSpatiallyDistinct(coarse, 20, 8);
+  const coarseSeeds = selectSpatiallyDistinct(coarse, 14, 8);
   const midGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
     radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
   });
@@ -672,8 +699,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     "地域再探索", 56, 24
   );
 
-  let fineSeeds = selectSpatiallyDistinct(mid, 10, 1.5);
-  if (fineSeeds.length < 4) fineSeeds = selectSpatiallyDistinct(mid, 10, 0.5);
+  let fineSeeds = selectSpatiallyDistinct(mid, 6, 1.5);
+  if (fineSeeds.length < 3) fineSeeds = selectSpatiallyDistinct(mid, 6, 0.5);
   const fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
     radiusKm: 1.2, stepKm: 0.4, decimals: 5, stage: "詳細再探索"
   });
