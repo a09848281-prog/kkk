@@ -1,4 +1,4 @@
-const MAX_ANALYSIS_EDGE = 1600;
+const MAX_ANALYSIS_EDGE = 1280;
 const OPEN_CV_MODULE_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/+esm",
   "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/+esm",
