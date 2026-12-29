@@ -1,4 +1,4 @@
-import { makeFastBriefFallback } from "./wasm-engine.js";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.6.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
