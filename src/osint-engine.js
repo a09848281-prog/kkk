@@ -108,8 +108,8 @@ export function measureImageTextSignal(canvas) {
 
 function cleanOcrToken(value) {
   return String(value || "").normalize("NFKC")
-    .replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "")
-    .replace(/[\\u0000-\\u001f]/g, "")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+    .replace(/[\u0000-\u001f]/g, "")
     .trim();
 }
 
@@ -120,8 +120,8 @@ export function filterOcrWords(words, minimumConfidence = 65) {
     const text = cleanOcrToken(word?.text);
     const confidence = Number(word?.confidence);
     if (!text || !Number.isFinite(confidence) || confidence < minimumConfidence) continue;
-    if (/^(.)\\1{3,}$/u.test(text) || /^[\\p{P}\\p{S}\\d]+$/u.test(text)) continue;
-    const japanese = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]/u.test(text);
+    if (/^(.)\1{3,}$/u.test(text) || /^[\p{P}\p{S}\\d]+$/u.test(text)) continue;
+    const japanese = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
     if (japanese ? [...text].length < 2 : text.length < 3) continue;
     const key = text.toLocaleLowerCase();
     if (seen.has(key)) continue;
@@ -632,41 +632,71 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     const current = merged.get(item.id);
     if (!current || item.distanceMeters < current.distanceMeters) merged.set(item.id, item);
   }
-  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6);
+  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 4);
 }
 
 export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}) {
   if (!queryCanvas || !Array.isArray(photos) || !photos.length) return photos || [];
-  const query = makeFastBriefFallback(queryCanvas, 220);
+  const queryDescriptors = makeFastBriefFallback(queryCanvas, 320);
+  let models = null;
+  let queryVector = null;
+  try {
+    // Reuse the GeoCLIP encoder already downloaded for prediction.
+    models = await loadGeoClipModels();
+    queryVector = await extractGeoClipImageEmbedding(models, queryCanvas);
+  } catch (error) {
+    onProgress({ status: "streetview-warning", message: "道路画像のAI埋め込み比較は利用できません: " + (error?.message || String(error)) });
+  }
+
   const ranked = [];
   for (let index = 0; index < photos.length; index++) {
     const photo = photos[index];
     try {
-      let canvas;
+      let comparisonCanvas;
       try {
-        canvas = await canvasFromRemoteImage(photo.imageUrl);
+        comparisonCanvas = await canvasFromRemoteImage(photo.imageUrl);
       } catch (primaryError) {
         if (!photo.thumbUrl || photo.thumbUrl === photo.imageUrl) throw primaryError;
-        canvas = await canvasFromRemoteImage(photo.thumbUrl);
+        comparisonCanvas = await canvasFromRemoteImage(photo.thumbUrl);
       }
-      const reference = makeFastBriefFallback(canvas, 220);
-      const score = matchBinaryDescriptors(query, reference);
-      ranked.push({ ...photo, visualMatches: score.matches, visualSimilarity: score.similarity });
+      const referenceDescriptors = makeFastBriefFallback(comparisonCanvas, 320);
+      const localScore = matchBinaryDescriptors(queryDescriptors, referenceDescriptors);
+      let geoclipImageSimilarity = null;
+      let embeddingError = "";
+      if (models && queryVector) {
+        try {
+          const referenceVector = await extractGeoClipImageEmbedding(models, comparisonCanvas);
+          geoclipImageSimilarity = cosineSimilarity(queryVector, referenceVector);
+        } catch (error) {
+          embeddingError = error?.message || String(error);
+        }
+      }
+      ranked.push({
+        ...photo,
+        visualMatches: localScore.matches,
+        visualSimilarity: localScore.similarity,
+        geoclipImageSimilarity,
+        embeddingError
+      });
     } catch (error) {
       ranked.push({
         ...photo,
         visualMatches: null,
         visualSimilarity: null,
+        geoclipImageSimilarity: null,
         visualError: error?.message || String(error)
       });
     }
     onProgress({
       status: "streetview",
-      message: "KartaView道路画像のORB特徴点を比較中… " + (index + 1) + " / " + photos.length
+      message: "公開道路画像をORB＋GeoCLIP画像特徴で比較中… " + (index + 1) + " / " + photos.length
     });
+    await Promise.resolve();
   }
   return ranked.sort((a, b) =>
-    (b.visualMatches ?? -1) - (a.visualMatches ?? -1) || a.distanceMeters - b.distanceMeters
+    (b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1)
+      || (b.visualMatches ?? -1) - (a.visualMatches ?? -1)
+      || a.distanceMeters - b.distanceMeters
   );
 }
 
@@ -689,10 +719,10 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     const streetVisualMatches = streetItems.filter((item) =>
       item.candidateId === candidate.id
       && Number.isFinite(item.visualMatches) && item.visualMatches >= 4
-      && Number.isFinite(item.visualSimilarity) && item.visualSimilarity >= 2
+      && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
     ).length;
-    // Street imagery contributes only when visual descriptors match; mere
-    // coverage near a candidate is not treated as proof of the photo location.
+    // Street imagery contributes only when local keypoint and an independent
+    // GeoCLIP image embedding both agree. Coverage alone is not evidence.
     const streetViewPoints = Math.min(2, streetVisualMatches) * 5;
     const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
     return {
@@ -736,7 +766,7 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
   // language download does not delay the first Street View coverage result.
   const streetTask = (async () => {
     const photos = await searchKartaViewImages(candidates, onProgress);
-    return rankKartaViewMatches(canvas, photos.slice(0, 6), onProgress);
+    return rankKartaViewMatches(canvas, photos.slice(0, 4), onProgress);
   })().catch((error) => {
     result.warnings.push("KartaView: " + (error?.message || String(error)));
     onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
