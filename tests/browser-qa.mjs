@@ -151,6 +151,7 @@ try {
   assert.equal(predictionCount, 10);
   assert.match(firstPrediction, /日本国内候補|周辺/);
   assert.match(firstPrediction, /-?\d+\.\d{5}/);
+  assert.match(firstPrediction, /日本国内/);
 
 
 
