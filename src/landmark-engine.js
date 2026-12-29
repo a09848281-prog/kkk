@@ -501,7 +501,9 @@ export async function locateImageWorldwide(imageInput, landmarks = [], onProgres
       probability,
       similarity: Number((probability * 100).toFixed(4)),
       imageUrl: "",
-      imageTitle: "GeoCLIP · 5 crop · 100,000地点",\n      rankingScore: Number(scores[coordinateIndex].toFixed(6)),\n      scoreMeaning: "GeoCLIP照合スコア（確率ではありません）"
+      imageTitle: "GeoCLIP · 最大5クロップ · 100,000地点",
+      rankingScore: Number(scores[coordinateIndex].toFixed(6)),
+      scoreMeaning: "GeoCLIP照合スコア（確率ではありません）"
     };
   });
 
