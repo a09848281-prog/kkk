@@ -313,13 +313,38 @@ function createMultiCropCanvases(source, enabled = true) {
   return crops.length ? crops : [source];
 }
 
+export function rawImageFromCanvas(RawImageClass, canvas) {
+  if (typeof RawImageClass !== "function") throw new TypeError("Transformers.js RawImage constructorがありません。");
+  if (!canvas || !Number.isInteger(canvas.width) || !Number.isInteger(canvas.height)
+    || canvas.width < 1 || canvas.height < 1) {
+    throw new Error("AI画像Canvasのサイズが不正です。");
+  }
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("AI画像Canvasの2Dコンテキストを取得できません。");
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  if (!pixels?.data || pixels.data.length !== canvas.width * canvas.height * 4) {
+    throw new Error("AI画像の画素データが空か、不完全です。");
+  }
+  // Construct RawImage from real pixel bytes. This bypasses browser image
+  // decoding and URL fetching completely, avoiding "source image could not be decoded".
+  return new RawImageClass(pixels.data, canvas.width, canvas.height, 4);
+}
+
 async function embedRawImage(models, input, label = "写真") {
   let image;
   try {
     if (input && typeof input.getContext === "function") {
-      // Use RawImage.fromCanvas instead of URL/object-URL fetch. This avoids
-      // the reported pool/raw "Failed to fetch" path on mobile browsers.
-      image = await models.RawImage.fromCanvas(input);
+      try {
+        image = rawImageFromCanvas(models.RawImage, input);
+      } catch (pixelError) {
+        // Keep a documented fallback for browser builds with a non-standard canvas context.
+        try {
+          image = models.RawImage.fromCanvas(input);
+        } catch (canvasError) {
+          throw new Error("Canvas画素変換: " + (pixelError?.message || String(pixelError))
+            + " / RawImage.fromCanvas: " + (canvasError?.message || String(canvasError)));
+        }
+      }
     } else if (typeof Blob !== "undefined" && input instanceof Blob) {
       image = await withTimeout(models.RawImage.fromBlob(input), 90000,
         label + "のデコードが90秒でタイムアウトしました。");
