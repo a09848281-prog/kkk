@@ -77,7 +77,8 @@ const requiredAiTokens = [
   "model_file_name: \"vision_model\"","model_file_name: \"location_model\"",
   "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
   "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
-  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",\n  "RawImage.fromCanvas","createMultiCropCanvases","multiCrop",
+  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",
+  "RawImage.fromCanvas","createMultiCropCanvases","multiCrop",
   "normalizedRows","LOGIT_SCALE","coordinates_100K"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
