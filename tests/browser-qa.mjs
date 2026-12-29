@@ -113,7 +113,7 @@ try {
 
   await page.goto("http://127.0.0.1:" + port + "/", { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.waitForSelector("#fileInput", { timeout: 15000 });
-  assert.match(await page.locator("#runtimeStatus").innerText(), /WebGPU \/ WASM/);
+  assert.match(await page.locator("#runtimeStatus").innerText(), /WASM CPU/);
 
   const png = makeNoisePng();
   await page.locator("#fileInput").setInputFiles({
@@ -139,41 +139,27 @@ try {
   await page.waitForFunction(() => {
     const status = document.querySelector("#dinoStatus")?.textContent || "";
     return status === "準備完了" || status === "取得エラー";
-  }, null, { timeout: 600000 });
+  }, null, { timeout: 900000 });
   const aiStatus = await page.locator("#dinoStatus").innerText();
-  assert.equal(aiStatus, "準備完了", "DINOv2 WASM model should initialize successfully");
+  assert.equal(aiStatus, "準備完了", "GeoCLIP Q4 models should initialize successfully");
 
-  const inference = await page.evaluate(async () => {
-    const engine = await import("/src/landmark-engine.js?v=0.4.0");
-    const model = await engine.loadDinoModel();
-    const canvas = document.createElement("canvas");
-    canvas.width = 224;
-    canvas.height = 224;
-    const ctx = canvas.getContext("2d");
-    for (let y = 0; y < 224; y += 8) {
-      for (let x = 0; x < 224; x += 8) {
-        ctx.fillStyle = ((x / 8 + y / 8) % 2) ? "#ffffff" : "#172033";
-        ctx.fillRect(x, y, 8, 8);
-      }
-    }
-    const imageBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    const vector = await engine.extractImageVector(model, imageBlob);
-    return {
-      length: vector.length,
-      finite: Array.from(vector).every(Number.isFinite),
-      norm: Math.hypot(...vector)
-    };
-  });
-  assert.equal(inference.length, 768);
-  assert.equal(inference.finite, true);
-  assert.ok(Math.abs(inference.norm - 1) < 1e-4);
+  await page.locator("#compareButton").click();
+  await page.waitForFunction(() => document.querySelectorAll("#candidateResults .candidate").length === 10,
+    null, { timeout: 1200000 });
+  const predictionCount = await page.locator("#candidateResults .candidate").count();
+  const firstPrediction = await page.locator("#candidateResults .candidate").first().innerText();
+  assert.equal(predictionCount, 10);
+  assert.match(firstPrediction, /座標候補|周辺/);
+  assert.match(firstPrediction, /-?\d+\.\d{5}/);
+
+
 
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
     dimensions,
     orbStatus,
     aiStatus,
-    embeddingLength: inference.length
+    predictions: predictionCount, firstPrediction
   });
 } finally {
   await browser.close();

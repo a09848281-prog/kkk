@@ -23,12 +23,17 @@ for (const item of landmarks) {
 }
 
 assert.match(ai, /device:\s*"wasm"/);
-assert.match(ai, /Xenova\/dinov2-base/);
-assert.match(ai, /device: "webgpu"/);
-assert.match(ai, /device: "wasm"/);
-assert.match(ai, /fetchImageBlob/);
-assert.match(ai, /MAX_REFERENCE_IMAGES/);
-assert.match(ai, /installResilientFetch/);
+assert.match(ai, /Xenova\/geoclip-large-patch14/);
+assert.match(ai, /AutoModel\.from_pretrained/);
+assert.match(ai, /AutoProcessor\.from_pretrained/);
+assert.match(ai, /model_file_name: "vision_model"/);
+assert.match(ai, /model_file_name: "location_model"/);
+assert.match(ai, /gps_gallery\/coordinates_100K\.json/);
+assert.match(ai, /image_embeds/);
+assert.match(ai, /location_embeds/);
+assert.match(ai, /dtype: "q4"/);
+assert.match(ai, /RawImage\.fromBlob/);
+assert.match(ai, /maxGalleryEntries/);
 assert.match(wasm, /ORB_create/);
 assert.match(wasm, /onRuntimeInitialized/);
 assert.match(wasm, /BRIEF_PATTERN/);
@@ -43,7 +48,5 @@ assert.ok(html.includes("image/heic"));
 assert.match(app, /progress_total/);
 assert.match(app, /maxZoom:\s*19/);
 assert.match(app, /image\/jpeg/);
-assert.match(ai, /navigator\.gpu/);
-assert.match(ai, /requestAdapter\(\)/);
 
 console.log("NOVA GEO smoke tests passed:", landmarks.length, "public landmark records.");

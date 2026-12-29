@@ -1,34 +1,26 @@
-let extractorPromise;
+let geoModelsPromise;
+let galleryPromise;
 const TRANSFORMERS_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
   "https://esm.sh/@huggingface/transformers@3.8.1?bundle",
   "https://unpkg.com/@huggingface/transformers@3.8.1"
 ];
-const MODEL_ID = "Xenova/dinov2-base";
-const MAX_REFERENCE_IMAGES = 2;
-const VECTOR_CACHE = new Map();
+const MODEL_ID = "Xenova/geoclip-large-patch14";
+const PROCESSOR_ID = "openai/clip-vit-large-patch14";
+const GALLERY_URL = "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json";
+const MODEL_WEIGHT_ESTIMATE_MB = 236.8;
+const LOGIT_SCALE = Math.exp(3.681034803390503);
+const BATCH_SIZE = 512;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.4.0", import.meta.url), { cache: "no-cache" });
-  if (!response.ok) throw new Error("公開ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
+  const response = await fetch(new URL("../data/landmarks.json?v=0.5.0", import.meta.url), { cache: "no-cache" });
+  if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
-  if (!Array.isArray(items)) throw new Error("公開ランドマークデータの形式が正しくありません。");
+  if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
     && typeof item.name === "string" && typeof item.region === "string"
     && Number.isFinite(item.lat) && Number.isFinite(item.lon)
-    && item.lat >= -90 && item.lat <= 90 && item.lon >= -180 && item.lon <= 180
-    && typeof item.query === "string" && item.query.length > 0);
-}
-
-function toProgressInfo(info) {
-  return {
-    status: info?.status || "loading",
-    file: info?.file || "",
-    name: info?.name || "",
-    progress: Number.isFinite(info?.progress) ? info.progress : null,
-    loaded: Number.isFinite(info?.loaded) ? info.loaded : null,
-    total: Number.isFinite(info?.total) ? info.total : null
-  };
+    && item.lat >= -90 && item.lat <= 90 && item.lon >= -180 && item.lon <= 180);
 }
 
 function delay(ms) {
@@ -45,26 +37,42 @@ function withTimeout(promise, timeoutMs, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
-async function importTransformers() {
-  const errors = [];
+function progress(onProgress, status, message, extra = {}) {
+  onProgress({ status, message, ...extra });
+}
+
+async function importTransformers(onProgress) {
+  const failures = [];
   for (const source of TRANSFORMERS_SOURCES) {
     try {
+      progress(onProgress, "runtime", "Transformers.js 3.8.1を取得中: " + new URL(source).host);
       const module = await withTimeout(
         import(source),
         30000,
-        "Transformers.jsの取得が30秒でタイムアウトしました: " + source
+        "Transformers.jsの取得が30秒でタイムアウトしました: " + new URL(source).host
       );
-      if (typeof module.pipeline !== "function") throw new Error("Transformers.jsのpipeline APIが見つかりません。");
+      const required = ["AutoModel", "AutoProcessor", "RawImage", "Tensor"];
+      const missing = required.filter((key) => !module[key]);
+      if (missing.length) throw new Error("必要なAI APIがありません: " + missing.join(", "));
       return module;
     } catch (error) {
-      errors.push(source + ": " + (error?.message || String(error)));
+      failures.push(source + ": " + (error?.message || String(error)));
     }
   }
-  throw new Error("AIランタイムの取得に失敗しました。CDNへの接続・コンテンツブロッカー・通信制限を確認してください。 " + errors.join(" | "));
+  throw new Error("AIランタイムの取得に失敗しました。CDN・通信制限・コンテンツブロッカーを確認してください。 " + failures.join(" | "));
 }
 
-function installResilientFetch(env) {
-  if (typeof globalThis.fetch !== "function") return;
+function configureRuntime(env) {
+  env.allowRemoteModels = true;
+  env.allowLocalModels = false;
+  env.useBrowserCache = true;
+  env.useWasmCache = true;
+  if (env.backends?.onnx?.wasm) {
+    // A single thread is the safest setting on iPad Safari and GitHub Pages
+    // where SharedArrayBuffer may not be enabled by cross-origin isolation.
+    env.backends.onnx.wasm.numThreads = 1;
+  }
+
   const nativeFetch = globalThis.fetch.bind(globalThis);
   env.fetch = async (input, options = {}) => {
     let lastError;
@@ -72,85 +80,91 @@ function installResilientFetch(env) {
       try {
         const response = await nativeFetch(input, options);
         if (response.ok || (response.status < 500 && response.status !== 429)) return response;
-        lastError = new Error("モデル配信サーバーがHTTP " + response.status + "を返しました。");
-        try { await response.body?.cancel(); } catch { /* ignore */ }
+        lastError = new Error("HTTP " + response.status);
+        try { await response.body?.cancel(); } catch { /* ignored */ }
       } catch (error) {
         lastError = error;
       }
       if (options.signal?.aborted) throw new Error("モデル取得がキャンセルされました。");
-      if (attempt < 2) await delay(500 * (attempt + 1));
+      if (attempt < 2) await delay(600 * (attempt + 1));
     }
-    throw new Error("モデルファイルの取得に3回失敗しました: " + (lastError?.message || String(lastError)));
+    throw new Error("モデルの取得に3回失敗しました: " + (lastError?.message || String(lastError)));
   };
 }
 
-export async function loadDinoModel(onProgress = () => {}) {
-  if (extractorPromise) return extractorPromise;
+function modelProgress(onProgress, modelName) {
+  return (info) => {
+    onProgress({
+      status: info?.status || "loading",
+      file: info?.file || modelName,
+      name: info?.name || modelName,
+      progress: Number.isFinite(info?.progress) ? info.progress : null,
+      loaded: Number.isFinite(info?.loaded) ? info.loaded : null,
+      total: Number.isFinite(info?.total) ? info.total : null,
+      message: info?.message || ""
+    });
+  };
+}
 
-  extractorPromise = (async () => {
-    onProgress({ status: "runtime", message: "Transformers.js 3.8.1を読み込み中…" });
-    const { pipeline, env } = await importTransformers();
-    env.allowRemoteModels = true;
-    env.allowLocalModels = false;
-    env.useBrowserCache = true;
-    env.useWasmCache = true;
-    if (env.backends?.onnx?.wasm) {
-      env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(4, Number(navigator.hardwareConcurrency) || 2));
-    }
-    installResilientFetch(env);
+export async function loadGeoClipModels(onProgress = () => {}) {
+  if (geoModelsPromise) return geoModelsPromise;
 
-    const strategies = [];
-    if (typeof navigator !== "undefined" && navigator.gpu
-      && typeof navigator.gpu.requestAdapter === "function") {
-      const adapter = await withTimeout(
-        navigator.gpu.requestAdapter(),
-        8000,
-        "WebGPUアダプターの確認がタイムアウトしました。"
-      ).catch(() => null);
-      if (adapter) strategies.push({ device: "webgpu", dtype: "fp16", label: "WebGPU FP16 約173MB" });
-    }
-    strategies.push(
-      { device: "wasm", dtype: "q8", label: "WASM Q8 約91MB" },
-      { device: "wasm", dtype: "q4", label: "WASM Q4 約56MB" }
+  geoModelsPromise = (async () => {
+    const transformers = await importTransformers(onProgress);
+    const { AutoModel, AutoProcessor, RawImage, Tensor, env } = transformers;
+    configureRuntime(env);
+
+    progress(onProgress, "runtime", "GeoCLIPの画像処理設定を準備中…");
+    const processor = await withTimeout(
+      AutoProcessor.from_pretrained(PROCESSOR_ID),
+      120000,
+      "CLIP画像プロセッサーの取得が2分でタイムアウトしました。"
     );
 
-    const failures = [];
-    for (const strategy of strategies) {
-      try {
-        onProgress({
-          status: "runtime",
-          message: "DINOv2-base / " + strategy.label + " を準備中…"
-        });
-        const extractor = await withTimeout(
-          pipeline("image-feature-extraction", MODEL_ID, {
-            device: strategy.device,
-            dtype: strategy.dtype,
-            progress_callback: (info) => onProgress(toProgressInfo(info))
-          }),
-          300000,
-          "DINOv2-base " + strategy.label + " の取得・初期化が5分でタイムアウトしました。"
-        );
-        extractor.novaModelInfo = strategy;
-        onProgress({
-          status: "ready",
-          message: "DINOv2-base / " + strategy.label + " の読み込みが完了しました。"
-        });
-        return extractor;
-      } catch (error) {
-        failures.push(strategy.label + ": " + (error?.message || String(error)));
-        onProgress({
-          status: "runtime",
-          message: strategy.label + "で失敗。次の実行方式へ切り替えます…"
-        });
-      }
+    let visionModel;
+    let locationModel;
+    try {
+      progress(onProgress, "runtime", "GeoCLIP画像モデル Q4（約199 MB）を取得・初期化中…");
+      visionModel = await withTimeout(
+        AutoModel.from_pretrained(MODEL_ID, {
+          model_file_name: "vision_model",
+          dtype: "q4",
+          device: "wasm",
+          progress_callback: modelProgress(onProgress, "vision_model_q4.onnx")
+        }),
+        900000,
+        "GeoCLIP画像モデルの取得・初期化が15分でタイムアウトしました。"
+      );
+
+      progress(onProgress, "runtime", "GeoCLIP GPS座標モデル Q4（約37.8 MB）を取得・初期化中…");
+      locationModel = await withTimeout(
+        AutoModel.from_pretrained(MODEL_ID, {
+          model_file_name: "location_model",
+          dtype: "q4",
+          device: "wasm",
+          progress_callback: modelProgress(onProgress, "location_model_q4.onnx")
+        }),
+        300000,
+        "GeoCLIP座標モデルの取得・初期化が5分でタイムアウトしました。"
+      );
+
+      progress(onProgress, "ready", "GeoCLIP Q4 / WASM の準備完了（モデル重み合計 約237 MB）", {
+        modelId: MODEL_ID,
+        modelWeightEstimateMB: MODEL_WEIGHT_ESTIMATE_MB,
+        device: "wasm"
+      });
+      return { visionModel, locationModel, processor, RawImage, Tensor, device: "wasm", modelId: MODEL_ID };
+    } catch (error) {
+      try { await visionModel?.dispose?.(); } catch { /* ignored */ }
+      try { await locationModel?.dispose?.(); } catch { /* ignored */ }
+      throw error;
     }
-    throw new Error("DINOv2-baseを初期化できませんでした。 " + failures.join(" | "));
   })().catch((error) => {
-    extractorPromise = null;
+    geoModelsPromise = null;
     throw error;
   });
 
-  return extractorPromise;
+  return geoModelsPromise;
 }
 
 export function normalizeEmbedding(values) {
@@ -170,14 +184,13 @@ export function normalizeEmbedding(values) {
   return normalized;
 }
 
+// Kept as a small pure utility for testability and tensor validation.
 export function embeddingFromTensor(output) {
   const data = output?.data;
   const dims = Array.isArray(output?.dims) ? output.dims : [];
   if (!data || typeof data.length !== "number" || !data.length) {
     throw new Error("AIモデルから特徴テンソルが返されませんでした。");
   }
-
-  // DINOv2-base returns 768 channels. For raw [1, tokens, hidden], use CLS.
   let length = data.length;
   if (dims.length >= 2 && dims[0] === 1 && Number.isInteger(dims[dims.length - 1])) {
     length = dims[dims.length - 1];
@@ -187,35 +200,19 @@ export function embeddingFromTensor(output) {
   if (length <= 0 || length > data.length) {
     throw new Error("AI特徴テンソルの形状が正しくありません: " + JSON.stringify(dims));
   }
-  const values = data.subarray ? data.subarray(0, length) : Array.prototype.slice.call(data, 0, length);
-  return normalizeEmbedding(values);
+  return normalizeEmbedding(data.subarray ? data.subarray(0, length) : Array.from(data).slice(0, length));
 }
 
 export async function extractImageVector(extractor, imageInput) {
-  if (!extractor || typeof extractor !== "function") throw new Error("AI特徴抽出モデルが初期化されていません。");
-  if (!(imageInput instanceof Blob) && typeof imageInput !== "string"
-    && !(typeof HTMLCanvasElement !== "undefined" && imageInput instanceof HTMLCanvasElement)
-    && !(typeof OffscreenCanvas !== "undefined" && imageInput instanceof OffscreenCanvas)) {
-    throw new TypeError("AI特徴抽出には画像BlobまたはCanvasを渡してください。");
-  }
-
+  if (typeof extractor !== "function") throw new Error("画像特徴抽出関数が初期化されていません。");
   let output;
   try {
-    // Pass Blob/Canvas directly. Do not pass blob: URLs that require another fetch().
-    output = await withTimeout(
-      extractor(imageInput, { pool: true }),
-      120000,
-      "DINOv2画像特徴抽出が120秒でタイムアウトしました。"
-    );
+    output = await withTimeout(extractor(imageInput, { pool: true }), 120000, "画像特徴抽出が120秒でタイムアウトしました。");
   } catch (pooledError) {
     try {
-      output = await withTimeout(
-        extractor(imageInput),
-        120000,
-        "DINOv2画像特徴抽出（raw）が120秒でタイムアウトしました。"
-      );
+      output = await withTimeout(extractor(imageInput), 120000, "画像特徴抽出（raw）が120秒でタイムアウトしました。");
     } catch (rawError) {
-      throw new Error("画像のAI特徴抽出に失敗しました。画像をブラウザで表示できる形式か、通信が安定しているか確認してください。pool: "
+      throw new Error("画像のAI特徴抽出に失敗しました。pool: "
         + (pooledError?.message || String(pooledError)) + " / raw: "
         + (rawError?.message || String(rawError)));
     }
@@ -237,141 +234,219 @@ export function cosineSimilarity(a, b) {
   return dot / Math.sqrt(normA * normB);
 }
 
-function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(url, { ...options, signal: controller.signal })
-    .finally(() => clearTimeout(timer));
-}
-
-async function fetchRetry(url, options = {}, timeoutMs = 30000) {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetchWithTimeout(url, options, timeoutMs);
-      if (response.ok) return response;
-      lastError = new Error("HTTP " + response.status);
-      if (response.status < 500 && response.status !== 429) break;
-    } catch (error) {
-      lastError = error;
+async function loadCoordinateGallery() {
+  if (galleryPromise) return galleryPromise;
+  galleryPromise = (async () => {
+    const failures = [];
+    const urls = [
+      GALLERY_URL,
+      "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json?download=true"
+    ];
+    for (const url of urls) {
+      try {
+        let response;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            response = await withTimeout(fetch(url, { mode: "cors", cache: "force-cache" }), 45000,
+              "GPSギャラリー取得が45秒でタイムアウトしました。");
+            if (response.ok) break;
+            throw new Error("HTTP " + response.status);
+          } catch (error) {
+            failures.push(url + ": " + (error?.message || String(error)));
+            if (attempt < 2) await delay(500 * (attempt + 1));
+          }
+        }
+        if (!response?.ok) continue;
+        const data = await response.json();
+        if (!Array.isArray(data) || data.length < 1000) {
+          throw new Error("GPSギャラリーの形式または件数が正しくありません。");
+        }
+        return data.map((entry, index) => {
+          const lat = Array.isArray(entry) ? Number(entry[0]) : Number(entry?.lat);
+          const lon = Array.isArray(entry) ? Number(entry[1]) : Number(entry?.lon ?? entry?.lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)
+            || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+            throw new Error("GPSギャラリー " + index + " 番目の座標が不正です。");
+          }
+          return [lat, lon];
+        });
+      } catch (error) {
+        failures.push(url + ": " + (error?.message || String(error)));
+      }
     }
-    if (attempt < 2) await delay(400 * (attempt + 1));
-  }
-  throw new Error("公開参照データの取得に失敗しました: " + (lastError?.message || String(lastError)));
-}
-
-export async function findCommonsImages(query, limit = MAX_REFERENCE_IMAGES) {
-  const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({
-    action: "query", format: "json", formatversion: "2", origin: "*",
-    generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "10",
-    prop: "imageinfo", iiprop: "url", iiurlwidth: "640"
-  }).toString();
-
-  const response = await fetchRetry(url, { mode: "cors" });
-  const json = await response.json();
-  const pages = json?.query?.pages || [];
-  const seen = new Set();
-  const images = [];
-  for (const page of pages) {
-    const info = page.imageinfo?.[0];
-    const imageUrl = info?.thumburl || info?.url;
-    if (!imageUrl || seen.has(imageUrl)) continue;
-    seen.add(imageUrl);
-    images.push({ url: imageUrl, title: page.title || query });
-    if (images.length >= Math.max(1, Math.min(3, limit))) break;
-  }
-  if (!images.length) throw new Error("公開参照画像が見つかりませんでした。");
-  return images;
-}
-
-async function fetchImageBlob(url) {
-  const response = await fetchRetry(url, { mode: "cors" }, 45000);
-  const blob = await response.blob();
-  if (!blob.type.startsWith("image/")) throw new Error("参照データが画像形式ではありません。");
-  if (blob.size > 20 * 1024 * 1024) throw new Error("参照画像が大きすぎます（20MB超）。");
-  return blob;
-}
-
-async function vectorForReference(extractor, reference) {
-  if (VECTOR_CACHE.has(reference.url)) return VECTOR_CACHE.get(reference.url);
-  const promise = (async () => {
-    const blob = await fetchImageBlob(reference.url);
-    return extractImageVector(extractor, blob);
-  })();
-  VECTOR_CACHE.set(reference.url, promise);
-  try {
-    return await promise;
-  } catch (error) {
-    VECTOR_CACHE.delete(reference.url);
+    throw new Error("GeoCLIPの10万地点GPSギャラリーを取得できませんでした。 " + failures.join(" | "));
+  })().catch((error) => {
+    galleryPromise = null;
     throw error;
+  });
+  return galleryPromise;
+}
+
+async function imageEmbedding(models, imageBlob) {
+  if (!(imageBlob instanceof Blob)) throw new TypeError("画像Blobを指定してください。");
+  let image;
+  try {
+    // RawImage.fromBlob decodes the user's local image directly. It does not
+    // make fetch(blob:...) calls, fixing the reported pool/raw Failed to fetch.
+    image = await withTimeout(models.RawImage.fromBlob(imageBlob), 90000,
+      "写真のデコードが90秒でタイムアウトしました。");
+    const inputs = await models.processor(image);
+    const output = await withTimeout(models.visionModel(inputs), 180000,
+      "GeoCLIP画像特徴抽出が3分でタイムアウトしました。");
+    const tensor = output?.image_embeds;
+    if (!tensor?.data?.length) throw new Error("GeoCLIP vision_modelからimage_embedsが返されませんでした。");
+    return embeddingFromTensor(tensor);
+  } catch (error) {
+    throw new Error("写真のGeoCLIP特徴抽出に失敗しました。画像形式（JPEG/PNG/WebP推奨）と端末メモリを確認してください: "
+      + (error?.message || String(error)));
   }
+}
+
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad;
+  const dLon = (bLon - aLon) * rad;
+  const x = Math.sin(dLat / 2) ** 2
+    + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371.0088 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(Math.max(0, 1 - x)));
+}
+
+export function haversineDistanceKm(aLat, aLon, bLat, bLon) {
+  return haversineKm(aLat, aLon, bLat, bLon);
+}
+
+function nearestLandmark(lat, lon, landmarks) {
+  if (!Array.isArray(landmarks) || !landmarks.length) return null;
+  let best = null;
+  for (const item of landmarks) {
+    if (!Number.isFinite(item.lat) || !Number.isFinite(item.lon)) continue;
+    const distanceKm = haversineKm(lat, lon, item.lat, item.lon);
+    if (!best || distanceKm < best.distanceKm) best = { ...item, distanceKm };
+  }
+  return best;
+}
+
+function normalizedRows(tensor, expectedRows) {
+  const data = tensor?.data;
+  const dims = Array.isArray(tensor?.dims) ? tensor.dims : [];
+  if (!data?.length) throw new Error("GeoCLIP location_modelがlocation_embedsを返しませんでした。");
+  const columns = dims.length ? dims[dims.length - 1] : Math.floor(data.length / expectedRows);
+  const rows = dims.length >= 2 ? dims[dims.length - 2] : expectedRows;
+  if (!Number.isInteger(columns) || columns <= 0 || rows !== expectedRows || data.length < rows * columns) {
+    throw new Error("GeoCLIP座標埋め込みのshapeが不正です: " + JSON.stringify(dims));
+  }
+  return { data, rows, columns };
+}
+
+function topIndices(scores, count) {
+  const indices = Array.from({ length: scores.length }, (_, index) => index);
+  indices.sort((a, b) => scores[b] - scores[a]);
+  return indices.slice(0, count);
+}
+
+export async function locateImageWorldwide(file, landmarks = [], onProgress = () => {}, options = {}) {
+  if (!(file instanceof Blob)) throw new TypeError("位置推定する写真を選択してください。");
+  const models = await loadGeoClipModels(onProgress);
+  progress(onProgress, "analysis", "GeoCLIPで写真の画像埋め込みを計算中…");
+  const imageVector = await imageEmbedding(models, file);
+
+  progress(onProgress, "gallery", "世界のGPS候補ギャラリー（100,000地点）を取得中…");
+  const allCoordinates = await loadCoordinateGallery();
+  const maxGalleryEntries = Number.isInteger(options.maxGalleryEntries)
+    ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
+    : allCoordinates.length;
+  const coordinates = allCoordinates.slice(0, maxGalleryEntries);
+  const scores = new Float64Array(coordinates.length);
+  const temperature = LOGIT_SCALE;
+
+  for (let start = 0; start < coordinates.length; start += BATCH_SIZE) {
+    const chunk = coordinates.slice(start, Math.min(start + BATCH_SIZE, coordinates.length));
+    const flat = new Float32Array(chunk.length * 2);
+    for (let i = 0; i < chunk.length; i++) {
+      flat[i * 2] = chunk[i][0];
+      flat[i * 2 + 1] = chunk[i][1];
+    }
+
+    const tensor = new models.Tensor("float32", flat, [chunk.length, 2]);
+    let output;
+    try {
+      output = await withTimeout(models.locationModel({ location: tensor }), 120000,
+        "GeoCLIP GPS候補の計算が120秒でタイムアウトしました。");
+    } catch (error) {
+      throw new Error("GeoCLIPの座標モデル推論に失敗しました（" + start + " / " + coordinates.length + "）: "
+        + (error?.message || String(error)));
+    }
+
+    const rows = normalizedRows(output?.location_embeds, chunk.length);
+    if (rows.columns !== imageVector.length) {
+      throw new Error("GeoCLIPの画像埋め込みとGPS埋め込みの次元が一致しません: image="
+        + imageVector.length + ", location=" + rows.columns);
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      const offset = i * rows.columns;
+      let dot = 0, normSquared = 0;
+      for (let j = 0; j < rows.columns; j++) {
+        const value = Number(rows.data[offset + j]);
+        if (!Number.isFinite(value)) throw new Error("GeoCLIP座標埋め込みに不正値があります。");
+        dot += imageVector[j] * value;
+        normSquared += value * value;
+      }
+      if (normSquared < 1e-12) throw new Error("GeoCLIP座標埋め込みがゼロです。");
+      scores[start + i] = (dot / Math.sqrt(normSquared)) * temperature;
+    }
+
+    const completed = Math.min(start + chunk.length, coordinates.length);
+    const percent = completed / coordinates.length * 100;
+    progress(onProgress, "matching",
+      "GeoCLIPが世界のGPS座標を照合中… " + completed.toLocaleString() + " / " + coordinates.length.toLocaleString(),
+      { index: completed, count: coordinates.length, progress: percent });
+    await delay(0);
+  }
+
+  let maxScore = -Infinity;
+  for (const value of scores) maxScore = Math.max(maxScore, value);
+  let sumExp = 0;
+  const expScores = new Float64Array(scores.length);
+  for (let i = 0; i < scores.length; i++) {
+    const value = Math.exp(scores[i] - maxScore);
+    expScores[i] = value;
+    sumExp += value;
+  }
+  if (!Number.isFinite(sumExp) || sumExp <= 0) throw new Error("GeoCLIPスコアの正規化に失敗しました。");
+
+  const topK = Math.max(1, Math.min(20, Number(options.topK) || 10));
+  const indices = topIndices(scores, topK);
+  const results = indices.map((coordinateIndex, rankIndex) => {
+    const [lat, lon] = coordinates[coordinateIndex];
+    const nearest = nearestLandmark(lat, lon, landmarks);
+    const probability = expScores[coordinateIndex] / sumExp;
+    const distanceLabel = nearest
+      ? " · 最寄り名所: " + nearest.name + "（約" + nearest.distanceKm.toFixed(1) + " km）"
+      : "";
+    return {
+      id: "geo-" + coordinateIndex,
+      name: nearest && nearest.distanceKm <= 25 ? nearest.name + "周辺" : "座標候補 #" + (rankIndex + 1),
+      region: "GeoCLIP GPSギャラリーの推定座標" + distanceLabel,
+      lat,
+      lon,
+      geoCandidate: true,
+      geoRank: rankIndex + 1,
+      probability,
+      similarity: Number((probability * 100).toFixed(4)),
+      imageUrl: "",
+      imageTitle: "GeoCLIP · 100,000地点"
+    };
+  });
+
+  progress(onProgress, "ready", "GeoCLIPの世界規模位置推定が完了しました。");
+  return results;
 }
 
 export async function compareAgainstPublicLandmarks(file, landmarks, onProgress = () => {}) {
-  if (!(file instanceof Blob)) throw new TypeError("比較する写真を選択してください。");
-  if (!Array.isArray(landmarks) || landmarks.length === 0) {
-    throw new Error("比較できる公開ランドマークが登録されていません。");
-  }
+  return locateImageWorldwide(file, landmarks, onProgress);
+}
 
-  const extractor = await loadDinoModel(onProgress);
-  onProgress({ status: "analysis", message: "選択した写真の特徴をDINOv2-baseで抽出中…" });
-  const sourceVector = await extractImageVector(extractor, file);
-  const results = [];
-
-  for (let i = 0; i < landmarks.length; i++) {
-    const landmark = landmarks[i];
-    onProgress({
-      status: "matching",
-      index: i + 1,
-      count: landmarks.length,
-      message: "複数の公開参照画像を照合中… " + (i + 1) + " / " + landmarks.length
-    });
-
-    try {
-      const references = await findCommonsImages(landmark.query, MAX_REFERENCE_IMAGES);
-      const scores = [];
-      const failures = [];
-      for (const reference of references) {
-        try {
-          const vector = await vectorForReference(extractor, reference);
-          const cosine = cosineSimilarity(sourceVector, vector);
-          if (cosine < -1) throw new Error("AI類似度の計算に失敗しました。");
-          scores.push({ ...reference, cosine });
-        } catch (error) {
-          failures.push(error?.message || String(error));
-        }
-      }
-      if (!scores.length) throw new Error(failures.join(" / ") || "照合可能な参照画像がありません。");
-
-      scores.sort((a, b) => b.cosine - a.cosine);
-      const best = scores[0].cosine;
-      const second = scores.length > 1 ? scores[1].cosine : best;
-      const combined = scores.length > 1 ? best * 0.7 + second * 0.3 : best;
-      results.push({
-        ...landmark,
-        imageUrl: scores[0].url,
-        imageTitle: scores[0].title,
-        cosine: combined,
-        bestCosine: best,
-        evidenceCount: scores.length,
-        similarity: Math.max(0, Math.min(100, Math.round(combined * 100))),
-        evidence: scores.map((entry) => ({ title: entry.title, cosine: entry.cosine }))
-      });
-    } catch (error) {
-      results.push({
-        ...landmark,
-        error: error?.message || String(error),
-        similarity: null
-      });
-    }
-  }
-
-  const ranked = results.filter((item) => Number.isFinite(item.similarity))
-    .sort((a, b) => b.cosine - a.cosine);
-  if (!ranked.length) {
-    const reasons = results.map((item) => item.name + ": " + item.error).join(" / ");
-    throw new Error("参照画像を1件も照合できませんでした。 " + reasons);
-  }
-  return ranked;
+export function loadDinoModel(onProgress = () => {}) {
+  // Compatibility alias for older callers. The active model is GeoCLIP.
+  return loadGeoClipModels(onProgress);
 }

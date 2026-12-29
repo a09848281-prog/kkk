@@ -32,3 +32,5 @@
 .map-panel #map{height:500px}
 .leaflet-control-scale-line{font-size:10px}
 @media(max-width:780px){.metadata-grid{grid-template-columns:1fr}.map-panel #map{height:410px}}
+
+.candidate-placeholder{width:58px;height:58px;flex:0 0 58px;border-radius:9px;display:grid;place-items:center;background:#eaf0fb;color:#355b91;font-weight:800;font-size:12px;letter-spacing:.08em}

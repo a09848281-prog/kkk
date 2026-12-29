@@ -6,7 +6,8 @@ import {
   normalizeEmbedding,
   embeddingFromTensor,
   cosineSimilarity,
-  extractImageVector
+  extractImageVector,
+  haversineDistanceKm
 } from "../src/landmark-engine.js";
 
 const unitChecks = [];
@@ -29,6 +30,15 @@ async function checkAsync(name, fn) {
   }
 }
 
+check("Haversine distance gives zero for identical coordinates", () => {
+  assert.equal(haversineDistanceKm(35.0, 139.0, 35.0, 139.0), 0);
+});
+check("Haversine distance is symmetric and positive", () => {
+  const forward = haversineDistanceKm(35.0, 139.0, 48.8, 2.3);
+  const backward = haversineDistanceKm(48.8, 2.3, 35.0, 139.0);
+  assert.ok(forward > 9000);
+  assert.ok(Math.abs(forward - backward) < 1e-8);
+});
 check("L2 normalization returns Float32Array", () => {
   const result = normalizeEmbedding([3, 4]);
   assert.ok(result instanceof Float32Array);

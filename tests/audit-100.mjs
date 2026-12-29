@@ -50,8 +50,8 @@ for (const importPath of localImports) {
 }
 
 const requiredAppTokens = [
-  "parsePhotoMetadata","analyzeImageFile","runOrbDetection","loadDinoModel",
-  "compareAgainstPublicLandmarks","handleModelProgress","renderMetadata",
+  "parsePhotoMetadata","analyzeImageFile","runOrbDetection","loadGeoClipModels",
+  "locateImageWorldwide","handleModelProgress","renderMetadata",
   "renderCandidates","updateMap","toggleExifGps","clearPhoto","initMap",
   "setBusy","setProgress","clearProgress","formatBytes","focusCandidate",
   "createObjectURL","revokeObjectURL","setTimeout"
@@ -70,13 +70,13 @@ const requiredWasmTokens = [
 for (const token of requiredWasmTokens) verify(wasm.includes(token), "WASM engine includes " + token);
 
 const requiredAiTokens = [
-  "image-feature-extraction","Xenova/dinov2-base","device: \"webgpu\"","device: \"wasm\"",
-  "dtype","fp16","q8","q4","progress_callback","pool: true",
-  "embeddingFromTensor","normalizeEmbedding","cosineSimilarity",
-  "extractImageVector","AbortController","findCommonsImages",
-  "fetchImageBlob","MAX_REFERENCE_IMAGES","VECTOR_CACHE","installResilientFetch",
-  "useBrowserCache","useWasmCache","allowRemoteModels",
-  "allowLocalModels","numThreads","TRANSFORMERS_SOURCES"
+  "Xenova/geoclip-large-patch14","AutoModel.from_pretrained",
+  "AutoProcessor.from_pretrained","RawImage.fromBlob",
+  "model_file_name: \"vision_model\"","model_file_name: \"location_model\"",
+  "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
+  "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
+  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",
+  "normalizedRows","LOGIT_SCALE","coordinates_100K"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
 
@@ -107,9 +107,12 @@ const requiredCssTokens = [
 ];
 for (const token of requiredCssTokens) verify(css.includes(token), "style rule exists: " + token);
 
-verify(html.includes("WASM CPU"), "UI specifies WASM CPU runtime");
-verify(/navigator\.gpu/.test(ai), "WebGPU acceleration is feature-detected");
-verify(ai.includes("DINOv2-base"), "higher-capacity base visual model is selected");
+verify(html.includes("WASM"), "UI specifies local WASM model inference");
+verify(html.includes("GeoCLIP"), "UI identifies the GeoCLIP geolocation model");
+verify(ai.includes("Xenova/geoclip-large-patch14"), "GeoCLIP worldwide geolocation model is selected");
+verify(ai.includes("coordinates.length"), "full coordinate gallery is evaluated");
+verify(ai.includes("maxGalleryEntries"), "test mode can limit coordinate candidate count");
+verify(ai.includes("RawImage.fromBlob"), "local images are decoded directly from Blob data");
 verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");

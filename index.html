@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f8fc">
-  <meta name="description" content="写真を端末内で解析し、公開ランドマークの参照画像と視覚的な類似度を比較する研究用Webアプリ。">
+  <meta name="description" content="写真を端末内で解析し、GeoCLIPで世界100,000地点のGPS候補から撮影場所を推定する研究用Webアプリ。">
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.4.0">
+  <link rel="stylesheet" href="./styles.css?v=0.5.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.4.0"></script>
+  <script type="module" src="./src/app.js?v=0.5.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,15 +19,15 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.4.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.5.0</span></div>
   </header>
 
   <main class="layout">
     <section class="intro">
       <div class="eyebrow">CLIENT-SIDE VISUAL RESEARCH</div>
       <h1>写真の特徴を、<span>ブラウザ内で解析。</span></h1>
-      <p>画像を端末内で処理し、公開ランドマークの参照画像との視覚的な類似度を調べます。画像ファイルはアップロードされません。</p>
-      <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 選択した写真の内容を外部サーバーへ送信しません。AIモデルと公開参照画像は必要に応じてダウンロードします。</span></div>
+      <p>GeoCLIPが写真の特徴をGPS座標モデルと照合し、世界100,000地点から位置候補を推定します。画像ファイルは外部へアップロードされません。</p>
+      <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 選択した写真の内容を外部サーバーへ送信しません。GeoCLIPモデルとGPS座標ギャラリーは必要に応じてダウンロードします。</span></div>
     </section>
 
     <section class="workspace">
@@ -85,8 +85,8 @@
         <div class="detail-box">
           <div class="detail-title">画像解析エンジン</div>
           <div class="engine-row"><span>OpenCV ORB</span><b id="opencvStatus">未読込</b></div>
-          <div class="engine-row"><span>DINOv2-base</span><b id="dinoStatus">未読込</b></div>
-          <div class="engine-row"><span>推論デバイス</span><b>WebGPU / WASM CPU</b></div>
+          <div class="engine-row"><span>GeoCLIP</span><b id="dinoStatus">未読込</b></div>
+          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4量子化）</b></div>
         </div>
       </div>
     </section>
@@ -94,30 +94,30 @@
     <section class="panel ai-panel">
       <div class="panel-heading">
         <div><span class="step">03</span><h2>AI視覚特徴の比較</h2></div>
-        <span class="subtle">DINOv2-base · ONNX · WebGPU / WASM</span>
+        <span class="subtle">GeoCLIP · ONNX Q4 · WASM</span>
       </div>
       <div class="ai-description">
-        <div><b>DINOv2-base 画像特徴抽出</b><p>DINOv2-baseで画像特徴を抽出し、各ランドマークにつき複数の公開参照画像と照合します。位置座標を直接予測するモデルではありません。</p></div>
-        <div class="model-size"><strong>約91 MB（WASM Q8） / 約173 MB（WebGPU FP16）</strong><small>量子化済み重みの目安</small></div>
+        <div><b>GeoCLIP 世界規模GPS推定</b><p>GeoCLIPは写真特徴とGPS座標を共通の特徴空間で照合し、世界100,000地点の候補から上位位置を推定します。</p></div>
+        <div class="model-size"><strong>約237 MB（Q4・画像＋GPSの2モデル）</strong><small>画像モデル約199 MB ＋ GPSモデル約37.8 MB（重み合計）</small></div>
       </div>
       <div class="button-row">
-        <button class="button secondary" id="loadDinoButton" type="button" disabled>高精度AIモデルを読み込む</button>
-        <button class="button primary" id="compareButton" type="button" disabled>公開ランドマークと比較</button>
+        <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む</button>
+        <button class="button primary" id="compareButton" type="button" disabled>世界規模で位置を推定</button>
       </div>
       <div class="progress-wrap hidden" id="progressWrap"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
-      <div id="candidateResults" class="candidate-list empty-state">写真を選択して解析すると、比較を開始できます。</div>
-      <p class="disclaimer">類似度は参照画像との見た目の近さであり、撮影地点である確率・GPS精度ではありません。登録済みの公開ランドマークだけを比較します。</p>
+      <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと世界規模の位置推定を開始できます。</div>
+      <p class="disclaimer">GeoCLIPの順位は世界100,000地点のGPSギャラリーに対する候補順位です。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
     </section>
 
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">04</span><h2>公開ランドマーク地図</h2></div>
-        <span class="subtle">候補は一般公開された名所のみ</span>
+        <div><span class="step">04</span><h2>世界GPS候補マップ</h2></div>
+        <span class="subtle">世界100,000地点のGPS候補</span>
       </div>
-      <div id="map" role="application" aria-label="公開ランドマークの推定候補地図"></div>
-      <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP VISUAL MATCH</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
-      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図ピンは公開ランドマークの所在地です（写真の撮影座標ではありません）。</span></div>
-      <p class="microcopy">マーカーは登録済み公開名所との視覚的な類似度に基づく候補です。スコアは撮影地点の確率・測位精度を表しません。</p>
+      <div id="map" role="application" aria-label="GeoCLIPが推定した世界GPS候補地図"></div>
+      <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP GEOCLIP PREDICTION</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
+      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図ピンはGeoCLIPが選んだGPS候補座標です。実際の撮影座標と一致する保証はありません。</span></div>
+      <p class="microcopy">マーカーはGeoCLIPのGPS座標モデルが算出した上位候補です。GPSメタデータがない場合は推定として扱ってください。</p>
     </section>
 
     <footer class="footer">

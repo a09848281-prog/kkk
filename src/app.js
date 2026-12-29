@@ -1,6 +1,6 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.4.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.4.0";
-import { loadLandmarks, loadDinoModel, compareAgainstPublicLandmarks } from "./landmark-engine.js?v=0.4.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.5.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.5.0";
+import { loadLandmarks, loadGeoClipModels, locateImageWorldwide } from "./landmark-engine.js?v=0.5.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -10,7 +10,7 @@ const state = {
   metadata: null,
   gpsVisible: false,
   landmarks: [],
-  dinoReady: false,
+  geoReady: false,
   map: null,
   markerLayer: null,
   gpsMarkerLayer: null,
@@ -117,7 +117,7 @@ function handleFile(file) {
   setMetric("gpsMetric", "未解析");
   setMetric("opencvStatus", "未読込");
   resetMetadataPanel();
-  candidateResults.textContent = "「公開ランドマークと比較」を押すと、登録済みの公開名所と参照画像を照合します。";
+  candidateResults.textContent = "「世界規模で位置を推定」を押すと、世界100,000地点のGPS候補をGeoCLIPで照合します。";
   candidateResults.className = "candidate-list empty-state";
   updateMap([]);
   toast("写真を端末内に読み込みました。");
@@ -276,21 +276,21 @@ function handleModelProgress(info) {
 }
 
 async function loadAiModel() {
-  setBusy(loadDinoButton, true, "AIモデル取得中…");
+  setBusy(loadDinoButton, true, "GeoCLIP取得中…");
   setMetric("dinoStatus", "取得中");
-  setProgress(2, "WASMランタイムとDINOv2-baseを準備中…", "WASM Q8は約91 MB、対応端末のWebGPU FP16は約173 MBです。初回はランタイムも取得します。");
+  setProgress(2, "GeoCLIPの2モデルを準備中…", "Q4量子化モデルの重み合計は約237 MBです（初回のみ取得）。");
   try {
-    await loadDinoModel(handleModelProgress);
-    state.dinoReady = true;
+    await loadGeoClipModels(handleModelProgress);
+    state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
-    setProgress(100, "DINOv2-base 準備完了", "モデルとランタイムはブラウザキャッシュに保存される場合があります。");
-    toast("高精度DINOv2-base AIモデルを読み込みました。");
-    window.setTimeout(clearProgress, 3000);
+    setProgress(100, "GeoCLIP / Q4 / WASM 準備完了", "画像モデル＋GPSモデル。GPSギャラリーは位置推定時に取得します。");
+    toast("GeoCLIPの世界規模位置推定モデルを読み込みました。");
+    window.setTimeout(clearProgress, 3500);
   } catch (error) {
-    state.dinoReady = false;
+    state.geoReady = false;
     setMetric("dinoStatus", "取得エラー");
-    setProgress(0, "AIモデルの取得・初期化に失敗しました。", error.message || String(error));
-    toast("AIモデルの読込に失敗: " + (error.message || "不明なエラー"));
+    setProgress(0, "GeoCLIPモデルの取得・初期化に失敗しました。", error.message || String(error));
+    toast("GeoCLIPの読込に失敗: " + (error.message || "不明なエラー"));
   } finally {
     setBusy(loadDinoButton, false);
   }
@@ -300,7 +300,7 @@ function renderCandidates(results) {
   candidateResults.replaceChildren();
   candidateResults.className = "candidate-list";
   if (!results.length) {
-    candidateResults.textContent = "照合できる参照画像がありませんでした。通信状態を確認してください。";
+    candidateResults.textContent = "位置候補が返されませんでした。別の写真で再試行してください。";
     candidateResults.className = "candidate-list empty-state";
     return;
   }
@@ -310,26 +310,25 @@ function renderCandidates(results) {
     row.className = "candidate";
     row.tabIndex = 0;
     row.setAttribute("role", "button");
-    row.setAttribute("aria-label", (index + 1) + "位の候補 " + item.name + " を地図で表示");
+    row.setAttribute("aria-label", (index + 1) + "位の位置候補 " + item.name + " を地図で表示");
 
-    const image = document.createElement("img");
-    image.src = item.imageUrl;
-    image.alt = item.name + " の公開参照画像";
-    image.loading = "lazy";
+    const preview = document.createElement("div");
+    preview.className = "candidate-placeholder";
+    preview.textContent = "GPS";
 
     const info = document.createElement("div");
     const title = document.createElement("b");
     title.textContent = (index + 1) + ". " + item.name;
     const detail = document.createElement("small");
-    detail.textContent = item.region + " · " + item.imageTitle
-      + (item.evidenceCount ? " · 参照画像 " + item.evidenceCount + " 枚を照合" : "");
+    detail.textContent = item.region + " · "
+      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5);
     info.append(title, detail);
 
     const score = document.createElement("div");
     score.className = "score";
-    score.textContent = item.similarity + " / 100";
-    row.append(image, info, score);
+    score.textContent = "順位 " + item.geoRank;
 
+    row.append(preview, info, score);
     row.addEventListener("click", () => focusCandidate(item));
     row.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -343,43 +342,43 @@ function renderCandidates(results) {
 
 function focusCandidate(item) {
   if (!state.map || !item) return;
-  state.map.setView([item.lat, item.lon], Math.max(16, state.map.getZoom()), { animate: true });
+  state.map.setView([item.lat, item.lon], item.geoCandidate ? 11 : Math.max(16, state.map.getZoom()), { animate: true });
   const marker = state.candidateMarkers.get(item.id);
   if (marker) marker.openPopup();
 }
 
 async function compareLandmarks() {
   if (!state.file) return;
-  setBusy(compareButton, true, "照合中…");
-  setBusy(loadDinoButton, true, "処理中…");
-  candidateResults.textContent = "WASM AIモデルを確認し、公開参照画像を比較しています…";
+  setBusy(compareButton, true, "世界中の位置を計算中…");
+  setBusy(loadDinoButton, true, "AI処理中…");
+  candidateResults.textContent = "GeoCLIPで写真を解析し、世界10万地点のGPS候補と照合しています。";
   candidateResults.className = "candidate-list empty-state";
-  setProgress(3, "比較処理を開始…");
+  setProgress(2, "世界規模の位置推定を開始…");
 
   try {
-    const results = await compareAgainstPublicLandmarks(state.file, state.landmarks, (info) => {
+    const results = await locateImageWorldwide(state.file, state.landmarks, (info) => {
       if (info.status === "matching" && Number.isFinite(info.index)) {
         const percent = 12 + (info.index / Math.max(1, info.count)) * 82;
-        setProgress(percent, info.message || "公開参照画像を比較中…");
+        setProgress(percent, info.message || "世界のGPS候補を計算中…");
       } else if (info.status === "analysis") {
         setProgress(10, info.message);
       } else {
         handleModelProgress(info);
       }
-    });
+    }, { topK: 10 });
 
     renderCandidates(results);
     updateMap(results);
-    setProgress(100, "比較完了。類似度は位置の確率ではありません。");
-    state.dinoReady = true;
+    setProgress(100, "世界規模の位置推定が完了しました。順位は撮影位置の確定値ではありません。");
+    state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
-    toast("公開ランドマークとの視覚比較が完了しました。");
-    window.setTimeout(clearProgress, 3500);
+    toast("GeoCLIPのGPS候補を10件算出しました。");
+    window.setTimeout(clearProgress, 4500);
   } catch (error) {
-    candidateResults.textContent = error.message || "比較に失敗しました。";
+    candidateResults.textContent = error.message || "位置推定に失敗しました。";
     candidateResults.className = "candidate-list empty-state";
-    setProgress(0, "公開ランドマーク比較に失敗しました。", error.message || String(error));
-    toast(error.message || "比較に失敗しました。");
+    setProgress(0, "GeoCLIP位置推定に失敗しました。", error.message || String(error));
+    toast(error.message || "位置推定に失敗しました。");
   } finally {
     setBusy(compareButton, false);
     setBusy(loadDinoButton, false);
@@ -443,7 +442,7 @@ function updateMap(items) {
   state.candidateMarkers.clear();
 
   const hasRankedCandidates = items.length > 0;
-  const display = hasRankedCandidates ? items.slice(0, 5) : state.landmarks;
+  const display = hasRankedCandidates ? items.slice(0, 10) : state.landmarks;
   display.forEach((item, index) => {
     const rank = index + 1;
     const icon = hasRankedCandidates ? window.L.divIcon({
@@ -454,9 +453,10 @@ function updateMap(items) {
     }) : undefined;
 
     const popup = hasRankedCandidates
-      ? "<b>推定候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
-        + escapeHtml(item.region) + "<br>視覚類似度: " + item.similarity + " / 100"
-        + "<br><small>公開ランドマークの所在地。写真の撮影座標ではありません。</small>"
+      ? "<b>GeoCLIP候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
+        + escapeHtml(item.lat.toFixed(5) + ", " + item.lon.toFixed(5)) + "<br>"
+        + escapeHtml(item.region)
+        + "<br><small>10万地点GPSギャラリー内の順位候補です。正確な撮影GPSではありません。</small>"
       : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
 
     const marker = window.L.marker([item.lat, item.lon], icon ? { icon } : {}).bindPopup(popup);
@@ -468,10 +468,10 @@ function updateMap(items) {
   if (hasRankedCandidates) {
     const top = items[0];
     summary.classList.remove("hidden");
-    $("mapCandidateTitle").textContent = "第1候補: " + top.name;
+    $("mapCandidateTitle").textContent = "GeoCLIP 第1候補: " + top.name;
     $("mapCandidateDetail").textContent =
-      top.region + " · 視覚類似度 " + top.similarity + " / 100（確率ではありません）";
-    state.map.setView([top.lat, top.lon], 16);
+      top.lat.toFixed(5) + ", " + top.lon.toFixed(5) + " · " + top.region;
+    state.map.setView([top.lat, top.lon], 10);
   } else {
     summary.classList.add("hidden");
     $("mapCandidateTitle").textContent = "—";
@@ -580,7 +580,7 @@ async function init() {
   bindEvents();
   try {
     state.landmarks = await loadLandmarks();
-    runtimeStatus.textContent = "端末内処理 · WebGPU / WASM";
+    runtimeStatus.textContent = "端末内処理 · WASM CPU";
     $("analysisState").textContent = "待機中";
     await initMap();
   } catch (error) {
