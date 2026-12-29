@@ -140,7 +140,7 @@ export function filterOcrWords(words, minimumConfidence = 65) {
 
 function normalizeOcrComparisonText(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\\s\\p{P}\\p{S}]+/gu, "");
+    .replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
 function createOcrContrastCanvas(source) {
@@ -272,7 +272,7 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
         ? originalResult.data.confidence : null,
       phrases,
       words: accepted,
-      rejectedWordCount: Math.max(0, originalWords.length + contrastWords.length - accepted.length * 2),
+      rejectedWordCount: Math.max(0, (originalResult?.data?.words?.length || 0) + (contrastResult?.data?.words?.length || 0) - accepted.length * 2),
       skipped: false,
       agreement: accepted.length,
       signal
