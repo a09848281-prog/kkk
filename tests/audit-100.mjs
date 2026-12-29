@@ -11,6 +11,7 @@ const app = read("src/app.js");
 const wasm = read("src/wasm-engine.js");
 const ai = read("src/landmark-engine.js");
 const meta = read("src/metadata.js");
+const osint = read("src/osint-engine.js");
 const landmarks = JSON.parse(read("data/landmarks.json"));
 const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
 const packageJson = JSON.parse(read("package.json"));
@@ -37,7 +38,7 @@ const importantIds = [
   "brightnessMetric","analysisResolution","opencvStatus","dinoStatus",
   "metadataState","metadataRows","showExifGpsButton","gpsCoordinateText",
   "progressWrap","progressBar","progressText","progressBytes",
-  "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
+  "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",\n  "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence",
   "toast","runtimeStatus"
 ];
 for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
@@ -75,10 +76,18 @@ const requiredAiTokens = [
   "model_file_name: \"vision_model\"","model_file_name: \"location_model\"",
   "gps_gallery/coordinates_100K.json","image_embeds","location_embeds",
   "new models.Tensor","dtype: \"q4\"","device: \"wasm\"",
-  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",
+  "normalizeEmbedding","embeddingFromTensor","haversineDistanceKm",\n  "RawImage.fromCanvas","createMultiCropCanvases","multiCrop",
   "normalizedRows","LOGIT_SCALE","coordinates_100K"
 ];
 for (const token of requiredAiTokens) verify(ai.includes(token), "AI engine includes " + token);
+
+const requiredOsintTokens = [
+  "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
+  "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
+  "summarizeOsmFeatures","commons.wikimedia.org","overpass-api.de",
+  "eng+jpn","FAST + BRIEF"
+];
+for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
 const requiredMetadataTokens = [
   "exifr","exifr.parse","exifr.gps","GPSLatitude","GPSLongitude",
@@ -112,7 +121,10 @@ verify(html.includes("GeoCLIP"), "UI identifies the GeoCLIP geolocation model");
 verify(ai.includes("Xenova/geoclip-large-patch14"), "GeoCLIP worldwide geolocation model is selected");
 verify(ai.includes("coordinates.length"), "full coordinate gallery is evaluated");
 verify(ai.includes("maxGalleryEntries"), "test mode can limit coordinate candidate count");
-verify(ai.includes("RawImage.fromBlob"), "local images are decoded directly from Blob data");
+verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
+verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
+verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
+verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(workflows.includes("node --check src/app.js"), "CI validates app syntax");
 verify(workflows.includes("node --check src/wasm-engine.js"), "CI validates WASM engine syntax");
 verify(workflows.includes("node --check src/landmark-engine.js"), "CI validates AI engine syntax");
