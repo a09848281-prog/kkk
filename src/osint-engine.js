@@ -7,7 +7,7 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.15.0";
+} from "./landmark-engine.js?v=0.15.1";
 import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.14.0";
 
 const TESSERACT_URLS = [
