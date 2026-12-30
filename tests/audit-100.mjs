@@ -144,8 +144,8 @@ verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed coun
 verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
 verify(osint.includes("minimumConfidence = 75"), "OCR requires a strict confidence threshold");
 verify(osint.includes("independently repeated by both OCR views"), "OCR requires agreement across two image views");
-verify(osint.includes("geoclipImageSimilarity >= 0.84"), "street imagery requires high GeoCLIP similarity");
-verify(osint.includes("dinoImageSimilarity >= 0.78"), "street imagery requires independent DINOv2 similarity");
+verify(osint.includes("item.geoclipImageSimilarity < 0.84"), "street imagery requires high GeoCLIP similarity");
+verify(osint.includes("item.dinoImageSimilarity < 0.78"), "street imagery requires independent DINOv2 similarity");
 verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(existsSync(resolve(root, "src/terrain-engine.js")), "GSI terrain corroboration module exists");
