@@ -122,7 +122,7 @@
         <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
         <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
       </div>
-      <p class="evidence-intro">日本国内のAI候補をOCR・Wikimedia Commons・KartaView・OpenStreetMapで照合します。公開画像ではFAST/BRIEFの相互一致と位置整合性、DINOv2の全体特徴と局所パッチ整合を確認。上位3候補は国土地理院DEMの中心標高と周辺4方向の起伏も取得します。元画像は送信しません。OCR検索語と候補座標は公開APIへ送信されます。</p>
+      <p class="evidence-intro">日本国内のAI候補をOCR（元画像とコントラスト補正版の両方で一致した信頼度75/100以上の文字だけを採用）・Wikimedia Commons・KartaView・OpenStreetMapで照合します。公開画像ではFAST/BRIEFの相互一致と位置整合性、DINOv2の全体特徴と局所パッチ整合を確認。上位3候補は国土地理院DEMの中心標高と周辺4方向の起伏も取得します。元画像は送信しません。OCR検索語と候補座標は公開APIへ送信されます。</p>
       <div class="evidence-grid">
         <article class="evidence-box">
           <b>① OCRで読み取った文字</b>
