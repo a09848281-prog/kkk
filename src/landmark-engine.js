@@ -279,7 +279,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
     const extractor = await retryOperation(() => withTimeout(
       transformers.pipeline("image-feature-extraction", DINO_VPR_MODEL_ID, {
         device: "wasm",
-        dtype: "q4f16",
+        dtype: "q4",
         progress_callback: modelProgress(onProgress, "dinov2_small_q4.onnx")
       }),
       600000,
