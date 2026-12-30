@@ -299,7 +299,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
 }
 
 export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
-export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312;
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 315;
 
 export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
   if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
@@ -310,7 +310,7 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
     }
     configureRuntime(transformers.env);
     progress(onProgress, "landmark-clip-runtime",
-      "独立ランドマーク認識 CLIP Q4 CPU（画像189 MB＋文章123 MB）を準備中…");
+      "独立ランドマーク認識 CLIP Q4 CPU（画像189 MB＋文章126 MB）を準備中…");
     const classifier = await retryOperation(() => withTimeout(
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
         device: "wasm",
