@@ -864,7 +864,8 @@ export function createPrefectureCoverageGrid(prefectureNames, polygons, options 
         const key = latitude.toFixed(5) + "," + longitude.toFixed(5);
         if (seen.has(key)) continue;
         seen.add(key);
-        result.push({ lat: Number(latitude.toFixed(5)), lon: Number(longitude.toFixed(5)), stage: "StreetCLIP地域再探索" });
+        result.push({ lat: Number(latitude.toFixed(5)), lon: Number(longitude.toFixed(5)),
+          stage: String(options.stage || "StreetCLIP地域再探索") });
       }
     }
   }
@@ -1350,9 +1351,27 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   progress(onProgress, "coarse", "日本国内だけを粗探索中… " + coarseCount.toLocaleString() + "地点");
   const coarse = await scoreCoordinates(
     models, imageVector, japanCoordinates, onProgress,
-    "全国粗探索", 8, 48
+    "全国粗探索", 8, 40
   );
-  const coarseSeeds = selectSpatiallyDistinct(coarse, 14, 8);
+
+  // A separate, fixed 8 km grid spans every prefecture. This avoids relying
+  // exclusively on the sparse worldwide gallery's Japanese coordinate samples.
+  const allPrefectureNames = [...new Set(landPolygons
+    .map((polygon) => String(polygon.prefectureName || polygon.name || ""))
+    .filter(Boolean))];
+  const nationwideGrid = createPrefectureCoverageGrid(allPrefectureNames, landPolygons, {
+    stepKm: 8,
+    maxPointsPerPolygon: 900,
+    stage: "全国格子再探索"
+  });
+  progress(onProgress, "nationwide-grid",
+    "日本全国の独立格子を約8 km間隔で追加照合中… " + nationwideGrid.length.toLocaleString() + "地点");
+  const nationwide = await scoreCoordinates(
+    models, imageVector, nationwideGrid, onProgress,
+    "全国格子再探索", 48, 8
+  );
+  const nationalRanking = mergeRankedCoordinates(coarse, nationwide);
+  const coarseSeeds = selectSpatiallyDistinct(nationalRanking, 14, 8);
   const baseMidGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
     radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
   });
@@ -1392,7 +1411,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     "詳細再探索", 82, 18
   );
 
-  const combined = mergeRankedCoordinates(coarse, mid, fine);
+  const combined = mergeRankedCoordinates(coarse, nationwide, mid, fine);
   const topK = Math.max(1, Math.min(20, Number(options.topK) || 10));
   let selected = selectSpatiallyDistinct(combined, topK, 0.8);
   if (selected.length < topK) {
@@ -1418,7 +1437,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
       : "日本国内候補 #" + (index + 1);
     const stageLabel = candidate.stage === "詳細再探索" ? "詳細再探索"
       : candidate.stage === "StreetCLIP地域再探索" ? "StreetCLIP地域再探索"
-        : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
+        : candidate.stage === "全国格子再探索" ? "全国格子再探索"
+          : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
     return {
       id: "japan-" + index + "-" + candidate.lat.toFixed(5) + "-" + candidate.lon.toFixed(5),
       name,
@@ -1444,6 +1464,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
 
   progress(onProgress, "ready", "日本国内のGeoCLIP＋地域補助AIによる位置推定が完了しました。", {
     japanGalleryCandidates: coarseCount,
+    nationwideGridCandidates: nationwideGrid.length,
     refinedCandidates: midGrid.length + fineGrid.length,
     topCandidateCount: results.length
   });
@@ -1526,23 +1547,38 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
     ]);
     japanCoordinates = await filterJapanGallery(gallery, polygons, (info) => {
       const fraction = Number(info.index) / Math.max(1, Number(info.count));
-      report("日本全国候補", 32 + fraction * 3,
+      report("日本全国候補", 31 + fraction * 2,
         info.message || "日本の陸地内候補を整理中…");
     });
+    const allPrefectureNames = [...new Set(polygons
+      .map((polygon) => String(polygon.prefectureName || polygon.name || ""))
+      .filter(Boolean))];
+    const nationwideGrid = createPrefectureCoverageGrid(allPrefectureNames, polygons, {
+      stepKm: 8,
+      maxPointsPerPolygon: 900,
+      stage: "全国格子再探索"
+    });
+    const coordinatesToCache = new Map();
+    for (const point of [...japanCoordinates, ...nationwideGrid]) {
+      coordinatesToCache.set(coordinateEmbeddingKey(point), point);
+    }
+    const allCoordinatesToCache = [...coordinatesToCache.values()];
 
-    report("座標特徴の事前計算", 36,
-      "日本全国 " + japanCoordinates.length.toLocaleString()
-        + "地点のGeoCLIP座標特徴を端末へ保存中。次回から再計算を減らします。");
+    report("座標特徴の事前計算", 34,
+      "GeoCLIP全国ギャラリーと日本全国約8 km格子、合計 "
+        + allCoordinatesToCache.length.toLocaleString()
+        + "地点の座標特徴を端末へ保存中。次回から大部分の再計算を省きます。");
     coordinateCacheStats = await precomputeCoordinateEmbeddings(
       geoModels,
-      japanCoordinates,
+      allCoordinatesToCache,
       (info) => report(
         "座標特徴の事前計算",
-        Number.isFinite(info.progress) ? Math.min(51, info.progress) : 36,
+        Number.isFinite(info.progress) ? Math.min(52, info.progress) : 34,
         info.message || "座標特徴を保存中…",
         { cached: info.cached, computed: info.computed }
       )
     );
+    coordinateCacheStats.nationwideGridEntries = nationwideGrid.length;
   } finally {
     await releaseGeoClipModels();
   }
@@ -1563,6 +1599,7 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
   return {
     galleryEntries: gallery.length,
     japanGalleryEntries: japanCoordinates.length,
+    nationwideGridEntries: coordinateCacheStats.nationwideGridEntries || 0,
     landPolygonCount: polygons.length,
     coordinateCacheStats,
     modelWeightsEstimateMB: Math.round((MODEL_WEIGHT_ESTIMATE_MB
