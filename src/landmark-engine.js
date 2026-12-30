@@ -310,7 +310,7 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
     }
     configureRuntime(transformers.env);
     progress(onProgress, "landmark-clip-runtime",
-      "独立ランドマーク認識 CLIP Q4 CPU（画像189 MB＋文章123 MB）を準備中…");
+      "独立ランドマーク認識 CLIP Q4 CPU（統合ONNXモデル約189 MB）を準備中…");
     const classifier = await retryOperation(() => withTimeout(
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
         device: "wasm",
