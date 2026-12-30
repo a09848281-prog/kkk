@@ -376,12 +376,16 @@ export function extractRegionalFeatures(elements, options = {}) {
       roads.push({ id, name: elementName(tags), highway: String(tags.highway), ...point });
     }
     if (tags.building) {
+      const levelsValue = String(tags["building:levels"] ?? "").trim();
+      const heightValue = String(tags.height ?? "").trim();
       buildings.push({
         id,
+        // Names/coordinates are retained for internal geometry correlation only.
+        // Residential address-level output is intentionally not exposed.
         name: elementName(tags),
         building: String(tags.building),
-        levels: Number.isFinite(Number(tags["building:levels"])) ? Number(tags["building:levels"]) : null,
-        height: Number.isFinite(Number(tags.height)) ? Number(tags.height) : null,
+        levels: levelsValue && Number.isFinite(Number(levelsValue)) ? Number(levelsValue) : null,
+        height: heightValue && Number.isFinite(Number(heightValue)) ? Number(heightValue) : null,
         buildingColour: String(tags["building:colour"] || tags.colour || ""),
         roofColour: String(tags["roof:colour"] || ""),
         lat: point?.lat ?? null,
@@ -643,10 +647,7 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
       geocoded.push({ seed, municipality });
     } catch (error) {
       report.warnings.push("市区町村逆ジオコード " + seed.name + ": " + (error?.message || String(error)));
-      geocoded.push({
-        seed,
-        municipality: normalizeMunicipality(null, seed)
-      });
+      geocoded.push({ seed, municipality: normalizeMunicipality(null, seed) });
     }
   }
 
@@ -654,41 +655,65 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
   const elementGroups = [];
   for (let index = 0; index < groups.length; index++) {
     const group = groups[index];
-    const seed = group.seeds[0];
-    const areaQuery = relationToAreaId(group.municipality.relationId)
-      ? buildRegionalOverpassQuery(seed, { relationId: group.municipality.relationId })
-      : "";
-    let response = areaQuery
-      ? await requestOverpass(areaQuery, onProgress)
-      : { payload: null, endpoint: "", error: "市区町村の境界IDが取得できませんでした。" };
-    let coverage = areaQuery ? "行政区域データ範囲" : "候補周辺の限定範囲";
-    if (!response.payload?.elements?.length) {
-      const fallbackQuery = buildRegionalOverpassQuery(seed, {
-        radiusMeters: options.fallbackRadiusMeters || REGIONAL_LIMITS.fallbackRadiusMeters
-      });
-      const fallbackResponse = await requestOverpass(fallbackQuery, onProgress);
-      if (fallbackResponse.payload?.elements?.length) {
-        response = fallbackResponse;
-        coverage = "候補周辺約" + Math.round(clamp(options.fallbackRadiusMeters, 300, 5000, REGIONAL_LIMITS.fallbackRadiusMeters)) + "m";
-      } else if (response.error || fallbackResponse.error) {
-        report.warnings.push("OpenStreetMap取得 " + (group.municipality.displayName || seed.name)
-          + ": " + [response.error, fallbackResponse.error].filter(Boolean).join(" / "));
+    const primarySeed = group.seeds[0];
+    let elements = [];
+    let endpoint = "";
+    let coverage = "候補周辺の限定範囲";
+    let areaQuerySucceeded = false;
+    const areaId = relationToAreaId(group.municipality.relationId);
+
+    if (areaId) {
+      const areaQuery = buildRegionalOverpassQuery(primarySeed, { relationId: group.municipality.relationId });
+      const areaResponse = await requestOverpass(areaQuery, onProgress);
+      if (Array.isArray(areaResponse.payload?.elements) && areaResponse.payload.elements.length) {
+        elements = areaResponse.payload.elements;
+        endpoint = areaResponse.endpoint;
+        coverage = "行政区域境界に基づくOSMデータ範囲";
+        areaQuerySucceeded = true;
+      } else if (areaResponse.error) {
+        report.warnings.push("市区町村全域のOSM取得 " + group.municipality.displayName
+          + ": " + areaResponse.error);
       }
     }
 
-    const elements = response.payload?.elements || [];
+    // When an administrative relation is missing or an area query is empty,
+    // inspect every retained seed instead of silently searching only the first.
+    if (!areaQuerySucceeded) {
+      const fallbackElements = [];
+      const fallbackFailures = [];
+      const radius = clamp(options.fallbackRadiusMeters, 300, 5000, REGIONAL_LIMITS.fallbackRadiusMeters);
+      for (const seed of group.seeds) {
+        const fallbackQuery = buildRegionalOverpassQuery(seed, { radiusMeters: radius });
+        const fallbackResponse = await requestOverpass(fallbackQuery, onProgress);
+        if (Array.isArray(fallbackResponse.payload?.elements)) {
+          fallbackElements.push(...fallbackResponse.payload.elements);
+          endpoint ||= fallbackResponse.endpoint;
+        } else if (fallbackResponse.error) {
+          fallbackFailures.push(fallbackResponse.error);
+        }
+      }
+      elements = dedupeElements([fallbackElements]);
+      coverage = "各候補点から約" + Math.round(radius) + "mの限定範囲";
+      if (!elements.length && fallbackFailures.length) {
+        report.warnings.push("候補周辺OSM取得 " + (group.municipality.displayName || primarySeed.name)
+          + ": " + [...new Set(fallbackFailures)].join(" / "));
+      }
+    }
+
     elementGroups.push(elements);
     const features = extractRegionalFeatures(elements);
     const region = {
       id: group.key,
-      prefecture: group.municipality.prefecture || seed.region,
+      prefecture: group.municipality.prefecture || primarySeed.region,
       municipality: group.municipality.municipality,
-      displayName: group.municipality.displayName || [seed.region, group.municipality.municipality].filter(Boolean).join(" "),
+      displayName: group.municipality.displayName || [primarySeed.region, group.municipality.municipality].filter(Boolean).join(" "),
       relationId: group.municipality.relationId,
-      source: response.endpoint || "OpenStreetMap unavailable",
+      source: endpoint || "OpenStreetMap unavailable",
       coverage,
-      complete: Boolean(group.municipality.relationId && elements.length > 0 && !features.truncated),
-      limited: !group.municipality.relationId || features.truncated || elements.length === 0,
+      areaQuerySucceeded,
+      // An OSM query never proves complete real-world coverage.
+      complete: false,
+      limited: !areaQuerySucceeded || features.truncated || elements.length === 0,
       queriedSeedCount: group.seeds.length,
       seedCoordinates: group.seeds.map((item) => ({ lat: item.lat, lon: item.lon, name: item.name })),
       features
@@ -696,26 +721,25 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
     report.regions.push(region);
     onProgress({
       status: "regional-complete",
-      message: (region.displayName || seed.name) + " の地理候補を整理しました。",
+      message: (region.displayName || primarySeed.name) + " の地理候補を整理しました。",
       progress: Math.round((index + 1) / groups.length * 100),
       counts: features.counts
     });
   }
 
-  // Remove duplicate elements across overlapping municipality/seed searches.
   const combined = dedupeElements(elementGroups);
   report.combinedFeatures = extractRegionalFeatures(combined, {
     buildingLimit: REGIONAL_LIMITS.maxBuildings,
     poiLimit: REGIONAL_LIMITS.maxPois
   });
   report.summary = summarizeRegionalReport(report.regions);
-  report.status = report.warnings.length ? "partial" : "complete";
   if (report.summary.truncated) {
-    report.warnings.push("候補データが上限に達しました。一覧は取得できた範囲であり、全件とは限りません。");
-    report.status = "partial";
+    report.warnings.push("候補データが取得上限に達しました。一覧は一部であり全件ではありません。");
   }
-  report.warnings.push("OpenStreetMapの登録状況は地域差があります。建物色や全交差点が必ず登録されているわけではありません。");
-  report.warnings.push("市区町村の境界情報がない場合は候補周辺のみを検索します。行政区域データが取得できても、対象タグ・取得上限・OSM未登録により完全な全件一覧を保証しません。");
+  report.warnings.push("OpenStreetMapの登録状況は地域差があります。建物色・全交差点・住宅が必ず登録されているわけではありません。");
+  report.warnings.push("市区町村境界の取得とOSMタグの登録範囲に依存するため、完全な全件総当たりを保証しません。");
+  report.warnings.push("個人宅の特定を避けるため、住宅建物の個別住所・所有者・特定候補の提示は行わず、建物は集計と景観特徴として扱います。");
+  report.status = report.warnings.some((warning) => /取得|上限|境界/.test(warning)) ? "partial" : "complete";
   return report;
 }
 
@@ -725,10 +749,12 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
   const links = [];
   const limit = clamp(maxDistanceMeters, 50, 1500, REGIONAL_LIMITS.referenceLinkDistanceMeters);
   for (const photo of Array.isArray(photos) ? photos : []) {
-    if (!isValidJapanSeed(photo)) continue;
+    // KartaView rank results expose latitude/longitude, not lat/lon.
+    const photoPoint = { lat: Number(photo?.latitude ?? photo?.lat), lon: Number(photo?.longitude ?? photo?.lon) };
+    if (!isValidJapanSeed(photoPoint)) continue;
     let closest = null;
     for (const intersection of intersections) {
-      const distanceMeters = haversineMeters(photo, intersection);
+      const distanceMeters = haversineMeters(photoPoint, intersection);
       if (distanceMeters <= limit && (!closest || distanceMeters < closest.distanceMeters)) {
         closest = { intersection, distanceMeters };
       }
