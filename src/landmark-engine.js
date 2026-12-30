@@ -1,4 +1,4 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.16.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.17.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -67,10 +67,17 @@ const PROCESSOR_ID = "openai/clip-vit-large-patch14";
 const GALLERY_URL = "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json";
 const MODEL_WEIGHT_ESTIMATE_MB = 189.5;
 const LOGIT_SCALE = Math.exp(3.681034803390503);
-const BATCH_SIZE = 256;
+function getCoordinateBatchSize() {
+  if (typeof navigator === "undefined") return 1024;
+  const userAgent = String(navigator.userAgent || "");
+  const isAppleMobile = /iPad|iPhone|iPod/i.test(userAgent)
+    || (navigator.platform === "MacIntel" && Number(navigator.maxTouchPoints) > 1);
+  const memory = Number(navigator.deviceMemory) || 4;
+  return isAppleMobile || memory <= 4 ? 512 : memory >= 8 ? 2048 : 1024;
+}
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.16.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.17.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
@@ -760,7 +767,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.16.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.17.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
@@ -912,39 +919,40 @@ async function filterJapanGallery(coordinates, polygons, onProgress) {
   return result;
 }
 
-function createMultiCropCanvases(source, enabled = true, cropCount = 3) {
+function createMultiCropCanvases(source, enabled = true, cropCount = 2) {
   if (!enabled || !source || typeof source.getContext !== "function") return [source];
   const width = source.width, height = source.height;
   if (!width || !height || width === height) return [source];
-  const side = Math.min(width, height);
-  const maxOriginX = Math.max(0, width - side);
-  const maxOriginY = Math.max(0, height - side);
-  // StreetCLIP mode uses five balanced crops; default remains three for mobile.
-  const points = maxOriginX >= maxOriginY
-    ? [
-        [Math.round(maxOriginX / 2), 0], [0, 0], [maxOriginX, 0],
-        [Math.round(maxOriginX * 0.25), 0], [Math.round(maxOriginX * 0.75), 0]
-      ]
-    : [
-        [0, Math.round(maxOriginY / 2)], [0, 0], [0, maxOriginY],
-        [0, Math.round(maxOriginY * 0.25)], [0, Math.round(maxOriginY * 0.75)]
-      ];
-  const unique = new Set();
+  const requestedCrops = Math.max(1, Math.min(3, Number(cropCount) || 2));
   const crops = [];
-  const requestedCrops = Math.max(1, Math.min(5, Number(cropCount) || 3));
-  for (const [sx, sy] of points.slice(0, requestedCrops)) {
-    const key = sx + ":" + sy;
-    if (unique.has(key)) continue;
-    unique.add(key);
+
+  // Preserve the complete composition first, including skyline, road layout and terrain.
+  const contextCanvas = document.createElement("canvas");
+  contextCanvas.width = 320;
+  contextCanvas.height = 320;
+  const context = contextCanvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("AI全景Canvasを作成できません。");
+  context.fillStyle = "#808080";
+  context.fillRect(0, 0, 320, 320);
+  const scale = Math.min(320 / width, 320 / height);
+  const scaledWidth = Math.max(1, Math.round(width * scale));
+  const scaledHeight = Math.max(1, Math.round(height * scale));
+  context.drawImage(source, Math.round((320 - scaledWidth) / 2),
+    Math.round((320 - scaledHeight) / 2), scaledWidth, scaledHeight);
+  crops.push(contextCanvas);
+
+  if (requestedCrops >= 2) {
+    const side = Math.min(width, height);
     const crop = document.createElement("canvas");
     crop.width = 320;
     crop.height = 320;
-    const context = crop.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new Error("AIマルチクロップCanvasを作成できません。");
-    context.drawImage(source, sx, sy, side, side, 0, 0, 320, 320);
+    const cropContext = crop.getContext("2d", { willReadFrequently: true });
+    if (!cropContext) throw new Error("AI詳細Canvasを作成できません。");
+    cropContext.drawImage(source, Math.round((width - side) / 2),
+      Math.round((height - side) / 2), side, side, 0, 0, 320, 320);
     crops.push(crop);
   }
-  return crops.length ? crops : [source];
+  return crops.slice(0, requestedCrops);
 }
 
 export function rawImageFromCanvas(RawImageClass, canvas) {
@@ -1078,8 +1086,9 @@ function topIndices(scores, count) {
 async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan) {
   const ranked = [];
   if (!coordinates.length) return ranked;
-  for (let start = 0; start < coordinates.length; start += BATCH_SIZE) {
-    const chunk = coordinates.slice(start, Math.min(start + BATCH_SIZE, coordinates.length));
+  const batchSize = getCoordinateBatchSize();
+  for (let start = 0; start < coordinates.length; start += batchSize) {
+    const chunk = coordinates.slice(start, Math.min(start + batchSize, coordinates.length));
     const flat = new Float32Array(chunk.length * 2);
     for (let i = 0; i < chunk.length; i++) {
       flat[i * 2] = chunk[i].lat;
@@ -1312,4 +1321,74 @@ export async function compareAgainstPublicLandmarks(file, landmarks, onProgress 
 export function loadDinoModel(onProgress = () => {}) {
   // Compatibility alias for older callers. The active model is GeoCLIP.
   return loadGeoClipModels(onProgress);
+}
+ 
+
+export async function releaseGeoClipModels() {
+  const pending = geoModelsPromise;
+  geoModelsPromise = null;
+  if (!pending) return;
+  try {
+    const models = await pending;
+    await Promise.allSettled([
+      models?.visionModel?.dispose?.(),
+      models?.locationModel?.dispose?.()
+    ]);
+  } catch {
+    // A failed preload has no live model to release.
+  }
+}
+
+export async function releaseDinoVprModel() {
+  const pending = dinoVprPromise;
+  dinoVprPromise = null;
+  if (!pending) return;
+  try {
+    const model = await pending;
+    await model?.extractor?.dispose?.();
+  } catch {
+    // A failed preload has no live model to release.
+  }
+}
+
+/**
+ * Downloads the model weights and static Japan data used by the workflow.
+ * Model instances are disposed after download; Transformers.js browser cache
+ * retains the weights so they can be loaded again without network transfer.
+ */
+export async function preloadAllModelsAndData(onProgress = () => {}) {
+  const startedAt = Date.now();
+  const report = (stage, progressValue, message) => onProgress({
+    status: "preload",
+    stage,
+    progress: progressValue,
+    message
+  });
+
+  report("GeoCLIP", 2, "GeoCLIP位置推定モデルを取得中（約190 MB）…");
+  await loadGeoClipModels((info) => onProgress({ ...info, preloadStage: "GeoCLIP" }));
+  await releaseGeoClipModels();
+
+  report("地理データ", 36, "日本全国の陸地境界と10万地点ギャラリーを保存中…");
+  const [gallery, polygons] = await Promise.all([
+    loadCoordinateGallery(),
+    loadJapanLandGeometry()
+  ]);
+
+  report("DINOv2", 52, "街並みの局所特徴照合モデルを取得中（約15 MB）…");
+  await loadDinoVprModel((info) => onProgress({ ...info, preloadStage: "DINOv2" }));
+  await releaseDinoVprModel();
+
+  report("ランドマークCLIP", 68, "独立ランドマーク認識モデルを取得中（約190 MB）…");
+  await loadPublicLandmarkClassifier((info) => onProgress({ ...info, preloadStage: "ランドマークCLIP" }));
+  await releasePublicLandmarkClassifier();
+
+  report("完了", 100, "AIモデルと全国位置データの初回ダウンロードが完了しました。");
+  return {
+    galleryEntries: gallery.length,
+    landPolygonCount: polygons.length,
+    modelWeightsEstimateMB: Math.round((MODEL_WEIGHT_ESTIMATE_MB
+      + 15 + PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB) * 10) / 10,
+    elapsedMs: Date.now() - startedAt
+  };
 }
