@@ -185,9 +185,9 @@ verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budg
 verify(ai.includes("zero-shot-image-classification"), "CLIP inference pipeline is declared in the AI engine");
 verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "landmark recognition reports combined image and text weights");
-verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312'), "AI module uses the combined Q4 image and text model size");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "CLIP report uses the full image+text weight estimate");
+verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 315'), "landmark recognition reports combined image and text weights");
+verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 315'), "AI module uses the combined Q4 image and text model size");
+verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 315'), "CLIP report uses the full image+text weight estimate");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
 verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "CI runs dedicated landmark recognition regression tests");
