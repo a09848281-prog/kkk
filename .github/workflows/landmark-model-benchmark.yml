@@ -1,0 +1,25 @@
+name: Real CLIP Landmark Benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-landmark-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run real CLIP model on unlabeled Tokyo Tower illustration
+        run: node tests/landmark-model-real.mjs
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
