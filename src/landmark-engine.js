@@ -315,7 +315,7 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
         device: "wasm",
         dtype: "q4",
-        progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4.onnx")
+        progress_callback: modelProgress(onProgress, "model_q4.onnx")
       }),
       900000,
       "ランドマーク認識CLIPの取得・初期化が15分でタイムアウトしました。"
