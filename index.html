@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f8fc">
-  <meta name="description" content="写真を端末内で解析し、日本の陸地境界内だけでGeoCLIPの3段階位置推定を行う研究用Webアプリ。">
+  <meta name="description" content="写真を端末内で解析し、日本全国の候補をGeoCLIP・DINOv2・公開地理データ・市区町村別の道路／交差点参照画像で追加検証する研究用Webアプリ。">
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.14.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.15.0</span></div>
   </header>
 
   <main class="layout">
@@ -98,16 +98,10 @@
         <span class="subtle">GeoCLIP · DINOv2 Patch · FAST/BRIEF · OCR · DEM · Japan-only</span>
       </div>
       <div class="ai-description">
-        <div><b>GeoCLIP＋DINOv2 多段階照合</b><p>GeoCLIPで日本国内のGPS候補を全国→地域→詳細の3段階で探索。公開道路画像・公開参照画像にはDINOv2の全体特徴と局所パッチの相互対応、FAST/BRIEFの幾何整合性を追加します。</p></div>
-        <div class="model-size"><strong>GeoCLIP 約190 MB ＋ StreetCLIP 約298 MB</strong><small>StreetCLIP選択時のモデル重み合計は約488 MBです。容量を抑えるためStreetCLIP使用時はDINOv2を停止し、GeoCLIP＋ORBで公開道路画像を照合します。</small></div>
+        <div><b>GeoCLIP＋DINOv2＋地域総当たり照合</b><p>GeoCLIPで日本全国の候補を探索し、DINOv2・FAST/BRIEF・OCR・公開画像・道路データで検証します。さらに市区町村を逆ジオコードし、取得可能な行政区域の道路・交差点・建物形状・公共施設を調査します。</p></div>
+        <div class="model-size"><strong>GeoCLIP 約190 MB ＋ DINOv2 約17 MB</strong><small>商用利用を想定し、CC BY-NCライセンスのStreetCLIPは解析経路から除外しています。公開データは提供元の利用条件・帰属表示に従います。</small></div>
       </div>
-      <label class="model-option" for="streetClipToggle">
-        <input id="streetClipToggle" type="checkbox">
-        <span><b>高精細な追加地域AI StreetCLIPを使用（約298 MB）</b>
-          <small>日本47都道府県を独立判定し、上位県をGeoCLIPのGPS再探索に追加します。StreetCLIP自体はGPS座標を直接出すモデルではありません。</small>
-          <small class="license-note">CC BY-NC 4.0（非商用のみ）。モデル提供元は個人の非公開写真の位置特定を用途外としています。公開ランドマークや一般的な風景の研究用途に限定してください。</small>
-        </span>
-      </label>
+      <p class="microcopy">商用利用を想定した通常モードでは、非商用限定のStreetCLIPモデルを使用しません。高精度化はGeoCLIP・DINOv2・公開地理データ・参照画像の独立照合で行います。</p>
       <div class="button-row">
         <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む（約190 MB）</button>
         <button class="button primary" id="compareButton" type="button" disabled>日本国内で位置を推定</button>
@@ -148,9 +142,37 @@
       <p class="disclaimer">KartaViewは公開道路画像の登録範囲に限られます。Commons検索は公開画像の一部だけを対象とします。DINOv2パッチ対応・FAST/BRIEF幾何整合性は画像間の補助指標で、撮影位置の証明ではありません。DEM標高は候補周辺の地形確認用であり、画像と自動照合した結果ではありません。各スコアは確率・測位誤差ではありません。</p>
     </section>
 
+    <section class="panel regional-panel" id="regionalPanel">
+      <div class="panel-heading">
+        <div><span class="step">05</span><h2>市区町村・地域特徴の追加調査</h2></div>
+        <span class="pill" id="regionalStatus">位置推定後に調査</span>
+      </div>
+      <p class="evidence-intro">GeoCLIP上位候補を市区町村へ逆ジオコードし、OpenStreetMapの行政区域データまたは候補周辺の限定範囲から、道路・交差点・建物形状の集計・公共施設を調査します。最大20の交差点候補周辺で公開画像を検索し、GeoCLIP・DINOv2パッチ・FAST/BRIEF幾何整合性が同時に強い場合は独立した一致候補として表示します。これは取得可能な公開データの範囲内での候補調査であり、市区町村内の全件・現地の全建物を保証する総当たりではありません。</p>
+      <div id="regionalSummary" class="regional-summary">位置推定後に市区町村別の追加調査結果を表示します。</div>
+      <div class="regional-grid">
+        <article class="evidence-box">
+          <b>① 交差点・道路候補</b>
+          <div id="regionalIntersections" class="regional-list">未調査</div>
+        </article>
+        <article class="evidence-box">
+          <b>② 建物形状・地域建築の集計</b>
+          <div id="regionalBuildings" class="regional-list">未調査</div>
+        </article>
+        <article class="evidence-box">
+          <b>③ 交差点付近の参照画像</b>
+          <div id="regionalReferences" class="regional-list">未調査</div>
+        </article>
+        <article class="evidence-box">
+          <b>④ 強い視覚一致が確認された公開地点</b>
+          <div id="regionalStrongMatches" class="regional-list">未調査</div>
+        </article>
+      </div>
+      <p class="disclaimer">建物の色・高さなどのタグは登録されている場合のみ取得できます。住宅一軒ごとの住所・所有者・個人宅候補は表示しません。OSMの登録状況、行政境界、取得上限、参照画像の撮影範囲により、データに欠落があります。スコアは正解確率や10〜30mの測位保証ではありません。</p>
+    </section>
+
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">05</span><h2>日本国内GPS候補マップ</h2></div>
+        <div><span class="step">06</span><h2>日本国内GPS候補マップ</h2></div>
         <span class="subtle">日本国内の陸地GPS候補</span>
       </div>
       <div id="map" role="application" aria-label="GeoCLIPが推定した日本国内GPS候補地図"></div>

@@ -14,6 +14,7 @@ const meta = read("src/metadata.js");
 const osint = read("src/osint-engine.js");
 const normalizer = read("src/image-normalizer.js");
 const terrain = read("src/terrain-engine.js");
+const regional = read("src/regional-engine.js");
 const landmarks = JSON.parse(read("data/landmarks.json"));
 const japanLand = JSON.parse(read("data/japan-land.json"));
 const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
@@ -43,6 +44,7 @@ const importantIds = [
   "progressWrap","progressBar","progressText","progressBytes",
   "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
   "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence","streetViewMatches","terrainEvidence",
+  "regionalStatus","regionalSummary","regionalIntersections","regionalBuildings","regionalReferences","regionalStrongMatches",
   "toast","runtimeStatus"
 ];
 for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
@@ -150,6 +152,33 @@ verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
 verify(existsSync(resolve(root, "src/osint-engine.js")), "OSINT corroboration module exists");
 verify(existsSync(resolve(root, "src/terrain-engine.js")), "GSI terrain corroboration module exists");
 verify(terrain.includes("getelevation.php"), "terrain uses GSI elevation endpoint");
+verify(existsSync(resolve(root, "src/regional-engine.js")), "municipal regional investigation module exists");
+for (const token of [
+  "NOMINATIM_URL","normalizeMunicipality","relationToAreaId","buildRegionalOverpassQuery",
+  "extractRoadIntersections","extractRegionalFeatures","extractVisualClues","investigateJapanRegions",
+  "attachRegionalStreetEvidence","strongReferenceMatches","KartaView","maxElements","lastOverpassRequestAt","farthest-point sampling","cache"
+]) verify(regional.includes(token), "regional engine includes " + token);
+verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
+verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
+verify(app.includes("maxSeeds: 5") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified");
+verify(app.includes("searchMunicipalStreetImages"), "application searches reference photos around municipal intersections");
+verify(app.includes("regionalStrongMatches"), "application displays independent high-consistency street image matches");
+verify(app.includes("image-normalizer.js?v=0.15.0"), "updated image normalizer cache key is refreshed");
+verify(app.includes("metadata.js?v=0.15.0"), "updated metadata parser cache key is refreshed");
+verify(app.includes("landmark-engine.js?v=0.15.0"), "updated landmark engine cache key is refreshed");
+verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
+verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
+verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
+verify(app.includes("commercial-safe workflow"), "commercial workflow disables non-commercial StreetCLIP");
+verify(html.includes("regionalPanel"), "regional investigation panel is displayed");
+verify(html.includes("regionalStrongMatches"), "strong public intersection image matches have a dedicated panel");
+verify(html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.15.0");
+verify(html.includes("建物形状・地域建築の集計"), "building evidence is presented as aggregate morphology");
+verify(existsSync(resolve(root, "tests/regional-engine.mjs")), "regional regression tests exist");
+verify(packageJson.scripts?.test?.includes("tests/regional-engine.mjs"), "npm test runs regional regression tests");
+verify(workflows.includes("node --check src/regional-engine.js"), "CI validates regional engine syntax");
+verify(read("THIRD_PARTY_NOTICES.md").includes("CC BY-NC 4.0"), "third-party license inventory records excluded StreetCLIP");
+verify(read("docs/IMPLEMENTATION_MATRIX.md").includes("not yet wired"), "implementation matrix distinguishes deferred models");
 verify(terrain.includes("makeTerrainSampleCoordinates"), "terrain profiles sample five positions");
 verify(existsSync(resolve(root, "src/image-normalizer.js")), "image normalization module exists");
 for (const token of ["identifyImageFile","detectSignature","normalizeImageFile","heic2any","UTIF","@jsquash/avif","MAX_FILE_BYTES","image/jpeg"]) {

@@ -1,6 +1,30 @@
-# NOVA GEO INTELLIGENCE v0.14.0
+# NOVA GEO INTELLIGENCE v0.15.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
+
+
+## v0.15.0 municipal and regional investigation
+
+- A new regional investigation stage runs after the initial Japan-only GeoCLIP candidates and independent OCR/reference-image corroboration are available.
+- The top ten GeoCLIP candidates are provided to the regional stage; up to five geographically separated seeds are reverse-geocoded with Nominatim. The spacing reduces the chance that the first high-scoring prefecture monopolizes regional corroboration. Requests are serialized at approximately one request per second and successful results are cached in localStorage for 30 days.
+- When Nominatim provides an administrative OSM relation, the app queries eligible roads, buildings, crossings/traffic controls, public amenities, tourism and shop features inside that mapped area through Overpass. If no usable relation or area result exists, it searches a bounded radius around every retained seed instead of silently using only the first seed.
+- The engine reconstructs intersection candidates from shared OSM road nodes and incident road-arm topology (so a four-way junction represented as two through-ways is not lost), and retains road names/types and mapped crossing/traffic-signal tags. It extracts building-type/count/height/colour tags when present, plus public POI categories. Visual colour and edge-orientation statistics are calculated locally from the selected image.
+- Existing KartaView comparisons are linked to nearby public intersection candidates using their returned latitude/longitude. A prior field-name mismatch (latitude/longitude vs lat/lon) is covered by a regression test.
+- For up to 20 geographically distributed mapped intersections per run, the app performs rate-limited KartaView public-image searches and reranks up to 48 returned images against the source photo. It surfaces a separate strong-match list only when high GeoCLIP image similarity is accompanied by independent local feature/patch geometry consistency; this list is evidence for review, not a calibrated location probability.
+- The UI reports data-source and coverage limits. It explicitly labels area queries as incomplete because OSM is community-mapped, Overpass has element/query caps, and many buildings/intersections/colours are not mapped.
+- Individual private residences, owners and residential address-level candidates are not displayed. Building data is presented as aggregated morphology/context.
+- Regional investigation failures are isolated: the GeoCLIP ranking remains available if Nominatim/Overpass is blocked or unavailable.
+- OSM and Nominatim are public services, not unlimited free compute APIs. Respect service policies, rate limits, caching, attribution and availability. The app does not use an API key, but it still depends on external networks and provider capacity.
+
+## Commercial-use status and accuracy
+
+- StreetCLIP is disabled in the commercial-safe workflow because the distributed ONNX model is marked CC BY-NC 4.0. Do not enable it in a commercial distribution without replacing it with a suitably licensed model and completing review.
+- GeoCLIP ONNX model distribution, DINOv2 weights, Transformers.js, OSM data, KartaView imagery and each Wikimedia Commons file have separate license/attribution obligations. Repository/model-card license labels do not automatically clear training datasets, dependencies, every individual image or downstream distribution. Review the actual artifact, model card, data provenance and terms before commercial release.
+- OpenStreetMap data is ODbL; attribution and share-alike obligations may apply to derived databases. KartaView imagery carries per-platform/contributor terms (including CC BY-SA attribution); Commons image licenses vary by file. Nominatim public-server policy is restrictive and unsuitable for bulk geocoding. No provider is treated as an unlimited production backend.
+- This is still a browser-based research/prototype application, not a commercially certified geolocation product. No 10–30 m, 100 m or other location accuracy is guaranteed. Candidate spacing, AI similarity, match count and rank are not calibrated probabilities or meter-accuracy estimates.
+- 10–30 m performance must be demonstrated on a held-out, permissioned Japan benchmark with ground-truth coordinates, capture dates/view directions, photo-vs-illustration splits and per-region metrics before any accuracy claim.
+- The current browser client runs the GeoCLIP/DINOv2 and image processing locally, but queries for OCR text, candidate coordinates and public reference metadata are sent to third-party public services. Do not use private/sensitive photographs unless the user understands those outbound queries and has permission.
+
 
 ## Japan-only location analysis
 

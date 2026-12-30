@@ -100,29 +100,51 @@ function withTimeout(promise, milliseconds, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function loadClassicScript(sources, globalName, timeoutMs = 45_000) {
-  return new Promise(async (resolve, reject) => {
-    if (window[globalName]) return resolve(window[globalName]);
-    let lastError;
-    for (const source of sources) {
-      try {
-        await withTimeout(new Promise((scriptResolve, scriptReject) => {
-          const script = document.createElement("script");
-          script.src = source;
-          script.async = true;
-          script.crossOrigin = "anonymous";
-          script.onload = () => scriptResolve();
-          script.onerror = () => scriptReject(new Error("変換ライブラリを取得できません: " + new URL(source).host));
-          document.head.append(script);
-        }), timeoutMs, "画像変換ライブラリの取得がタイムアウトしました。");
-        if (window[globalName]) return resolve(window[globalName]);
-        lastError = new Error("ライブラリは読み込まれましたが " + globalName + " が見つかりません。");
-      } catch (error) {
-        lastError = error;
-      }
+async function loadClassicScript(sources, globalName, timeoutMs = 45_000) {
+  if (window[globalName]) return window[globalName];
+  let lastError;
+  for (const source of sources) {
+    try {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          script.onload = null;
+          script.onerror = null;
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          script.remove();
+          reject(new Error("画像変換ライブラリの取得がタイムアウトしました: " + new URL(source).host));
+        }, timeoutMs);
+        script.src = source;
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.onload = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve();
+        };
+        script.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          script.remove();
+          reject(new Error("変換ライブラリを取得できません: " + new URL(source).host));
+        };
+        document.head.append(script);
+      });
+      if (window[globalName]) return window[globalName];
+      lastError = new Error("ライブラリは読み込まれましたが " + globalName + " が見つかりません。");
+    } catch (error) {
+      lastError = error;
     }
-    reject(lastError || new Error("画像変換ライブラリを読み込めませんでした。"));
-  });
+  }
+  throw lastError || new Error("画像変換ライブラリを読み込めませんでした。");
 }
 
 async function loadHeicConverter() {
@@ -177,12 +199,33 @@ async function loadAvifDecoder() {
   return avifDecoderPromise;
 }
 
+async function createBitmapWithTimeout(blob, timeoutMs = 45_000) {
+  let timedOut = false;
+  const decodePromise = Promise.resolve()
+    .then(() => createImageBitmap(blob, { imageOrientation: "from-image" }))
+    .then((bitmap) => {
+      // createImageBitmap cannot be aborted. Close a bitmap that resolves after
+      // the caller has already timed out instead of leaking its decoded pixels.
+      if (timedOut) {
+        bitmap.close?.();
+        return null;
+      }
+      return bitmap;
+    });
+  try {
+    return await withTimeout(decodePromise, timeoutMs,
+      "ブラウザ画像デコードが45秒でタイムアウトしました。");
+  } catch (error) {
+    timedOut = true;
+    throw error;
+  }
+}
+
 async function decodeWithBrowser(blob) {
   let bitmapError;
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await withTimeout(createImageBitmap(blob, { imageOrientation: "from-image" }),
-        45_000, "ブラウザ画像デコードが45秒でタイムアウトしました。");
+      const bitmap = await createBitmapWithTimeout(blob, 45_000);
       if (bitmap.width > 0 && bitmap.height > 0) {
         return {
           source: bitmap,
@@ -229,7 +272,7 @@ function validateDimensions(width, height) {
     throw new Error("画像の幅・高さを読み取れません。");
   }
   if (width * height > MAX_SOURCE_PIXELS) {
-    throw new Error("画像が大きすぎます（5,000万画素を超えています）。端末で縮小してから再試行してください。");
+    throw new Error("画像が大きすぎます（3,000万画素を超えています）。端末で縮小してから再試行してください。");
   }
 }
 
