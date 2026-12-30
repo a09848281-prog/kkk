@@ -229,7 +229,7 @@ function validateDimensions(width, height) {
     throw new Error("画像の幅・高さを読み取れません。");
   }
   if (width * height > MAX_SOURCE_PIXELS) {
-    throw new Error("画像が大きすぎます（5,000万画素を超えています）。端末で縮小してから再試行してください。");
+    throw new Error("画像が大きすぎます（3,000万画素を超えています）。端末で縮小してから再試行してください。");
   }
 }
 
