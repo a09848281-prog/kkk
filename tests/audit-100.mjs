@@ -166,6 +166,8 @@ verify(app.includes("regionalStrongMatches"), "application displays independent 
 verify(app.includes("image-normalizer.js?v=0.15.1"), "updated image normalizer cache key is refreshed");
 verify(app.includes("metadata.js?v=0.15.1"), "updated metadata parser cache key is refreshed");
 verify(app.includes("landmark-engine.js?v=0.15.1"), "updated landmark engine cache key is refreshed");
+verify(app.includes("osint-engine.js?v=0.15.1"), "updated OSINT engine cache key is refreshed");
+verify(regional.includes("osint-engine.js?v=0.15.1"), "regional engine shares refreshed OSINT module");
 verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
