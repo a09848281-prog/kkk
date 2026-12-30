@@ -321,6 +321,18 @@ test("intersection reference targets are selected with priority for mapped traff
   assert.equal(targets[0].id, "signal");
   assert.equal(targets[1].id, "far");
 });
+test("intersection target sampling spreads photo searches across the municipality", () => {
+  const intersections = [
+    { id: "central-signal", lat: 35.6800, lon: 139.7600, roadArms: 4, trafficSignal: true },
+    { id: "central-nearby", lat: 35.6805, lon: 139.7605, roadArms: 4, trafficSignal: true },
+    { id: "north-area", lat: 35.7200, lon: 139.7600, roadArms: 3 },
+    { id: "south-area", lat: 35.6400, lon: 139.7600, roadArms: 3 }
+  ];
+  const targets = selectIntersectionReferenceTargets([{ features: { intersections } }], 3, 500);
+  assert.equal(targets[0].id, "central-signal");
+  assert.ok(targets.some((item) => item.id === "north-area"));
+  assert.ok(targets.some((item) => item.id === "south-area"));
+});
 test("intersection reference target search enforces its maximum request budget", () => {
   const intersections = Array.from({ length: 60 }, (_, index) => ({
     id: "j" + index, lat: 30 + index * 0.01, lon: 130, roadCount: 3
