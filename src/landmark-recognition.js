@@ -199,7 +199,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
     if (!classifier) {
       onProgress({
         status: "landmark-model",
-        message: "追加ランドマーク認識AI CLIP Q4F16（約126 MB）を準備中…"
+        message: "追加ランドマーク認識AI CLIP Q4 CPU（約190 MB）を準備中…"
       });
       classifier = await loadPublicLandmarkClassifier(onProgress);
     }
