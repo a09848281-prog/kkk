@@ -159,6 +159,11 @@ for (const token of [
   "attachRegionalStreetEvidence","KartaView","maxElements","cache"
 ]) verify(regional.includes(token), "regional engine includes " + token);
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
+verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
+verify(app.includes("maxSeeds: 5") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified");
+verify(app.includes("searchMunicipalStreetImages"), "application searches reference photos around municipal intersections");
+verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
+verify(au.includes("建物と断定する物体認識ではありません") || regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
 verify(app.includes("commercial-safe workflow"), "commercial workflow disables non-commercial StreetCLIP");
 verify(html.includes("regionalPanel"), "regional investigation panel is displayed");
