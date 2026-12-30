@@ -1,9 +1,10 @@
 import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.14.0";
 import { normalizeImageFile } from "./image-normalizer.js?v=0.15.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.15.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.15.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.16.0";
 import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.14.0";
 import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.15.0";
+import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.16.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -23,6 +24,7 @@ const state = {
   gpsMarkerLayer: null,
   candidateMarkers: new Map(),
   sceneEvidence: null,
+  landmarkRecognition: null,
   regionalEvidence: null,
   predictionRunning: false,
   modelLoading: false
@@ -416,6 +418,13 @@ function resetSceneEvidence() {
     const node = $(id);
     if (node) node.replaceChildren();
   }
+  const landmarkStatus = $("landmarkRecognitionStatus");
+  if (landmarkStatus) landmarkStatus.textContent = "位置推定後に実行";
+  const landmarkSummary = $("landmarkRecognitionSummary");
+  if (landmarkSummary) landmarkSummary.textContent = "写真・イラストの説明文でランドマークを照合します。";
+  const landmarkResults = $("landmarkRecognitionResults");
+  if (landmarkResults) landmarkResults.replaceChildren();
+  state.landmarkRecognition = null;
   state.regionalEvidence = null;
 }
 
@@ -630,6 +639,83 @@ function renderSceneEvidence(evidence) {
       street.append(card);
     });
   }
+}
+
+function renderPublicLandmarkRecognition(report) {
+  const status = $("landmarkRecognitionStatus");
+  const summary = $("landmarkRecognitionSummary");
+  const resultsNode = $("landmarkRecognitionResults");
+  if (!status || !summary || !resultsNode) return;
+  summary.replaceChildren();
+  resultsNode.replaceChildren();
+
+  if (!report || report.status === "error") {
+    status.textContent = "認識モデルを利用できません";
+    summary.textContent = report?.warnings?.join(" ") || "CLIPの取得または推論に失敗しました。GeoCLIP候補はそのまま有効です。";
+    return;
+  }
+  if (report.status === "no-catalog" || !report.topJapanLandmarks?.length) {
+    status.textContent = "国内候補なし";
+    summary.textContent = report.warnings?.join(" ") || "日本国内のランドマーク候補を認識できませんでした。";
+    return;
+  }
+
+  status.textContent = "独立認識完了 · 写真／イラスト2方式";
+  const best = report.bestJapanLandmark;
+  const summaryText = document.createElement("p");
+  summaryText.textContent = [
+    "国内ランドマーク候補 " + report.topJapanLandmarks.length + "件",
+    "比較ラベル " + (report.scoredLabelCount || "—") + "件",
+    "写真・イラスト両方式で上位一致 " + (best?.crossPromptAgreement ? "あり" : "なし"),
+    best ? "最上位 " + best.name : ""
+  ].filter(Boolean).join(" · ");
+  summary.append(summaryText);
+
+  for (const item of report.topJapanLandmarks) {
+    const card = document.createElement("article");
+    card.className = "landmark-recognition-card";
+    const title = document.createElement("b");
+    title.textContent = item.rank + ". " + item.name;
+    const details = document.createElement("small");
+    const scoreParts = [
+      "CLIP相対スコア " + (item.score * 100).toFixed(1),
+      item.winningStyle === "illustration" ? "イラスト説明文が優勢" : "写真説明文が優勢",
+      Number.isFinite(item.photographScore) ? "写真 " + (item.photographScore * 100).toFixed(1) : "",
+      Number.isFinite(item.illustrationScore) ? "イラスト " + (item.illustrationScore * 100).toFixed(1) : "",
+      item.crossPromptAgreement ? "両方式で上位" : ""
+    ].filter(Boolean);
+    details.textContent = scoreParts.join(" · ");
+
+    const mapLink = document.createElement("a");
+    mapLink.href = "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(item.lat)
+      + "&mlon=" + encodeURIComponent(item.lon) + "#map=17/" + item.lat + "/" + item.lon;
+    mapLink.target = "_blank";
+    mapLink.rel = "noopener noreferrer";
+    mapLink.textContent = "ランドマークの基準位置を地図で確認";
+
+    card.append(title, details, mapLink);
+    if (item.sourceUrl) {
+      const sourceLink = document.createElement("a");
+      sourceLink.href = item.sourceUrl;
+      sourceLink.target = "_blank";
+      sourceLink.rel = "noopener noreferrer";
+      sourceLink.textContent = "ランドマーク情報の参照元";
+      card.append(sourceLink);
+    }
+    resultsNode.append(card);
+  }
+
+  if (report.topOutsideOrGeneric?.length) {
+    const comparison = document.createElement("p");
+    comparison.className = "landmark-recognition-note";
+    comparison.textContent = "海外ランドマーク・一般的な構造物の比較候補: "
+      + report.topOutsideOrGeneric.slice(0, 3).map((item) => item.name).join(" / ");
+    resultsNode.append(comparison);
+  }
+  const note = document.createElement("p");
+  note.className = "landmark-recognition-note";
+  note.textContent = report.note || "CLIPスコアは確率や測位誤差ではありません。";
+  resultsNode.append(note);
 }
 
 function renderRegionalInvestigation(report) {
@@ -917,6 +1003,7 @@ async function compareLandmarks() {
   // because its distributed model is CC BY-NC 4.0.
   const useStreetClip = false;
   state.streetClipUsed = false;
+  const predictionToken = state.selectionToken;
   state.predictionRunning = true;
   setBusy(compareButton, true, "準備しています…");
   setBusy(loadDinoButton, true, "AI処理中…");
@@ -971,14 +1058,40 @@ async function compareLandmarks() {
       multiCropCount: useStreetClip ? 5 : 3,
       useStreetClip
     });
+    if (predictionToken !== state.selectionToken) return;
     state.streetClipUsed = results.some((item) => item.streetClipEnabled === true);
 
     if (!results.length) throw new Error("日本国内の候補を作成できませんでした。別の写真で再試行してください。");
     // Show the first AI candidates immediately. Optional evidence can continue afterwards.
     renderCandidates(results);
     updateMap(results);
-    setProgress(78, "④ AI候補を表示しました。公開道路画像・OCR・地図情報を並行照合中…",
-      state.streetClipUsed ? "StreetCLIP地域補助あり · DINOv2は停止して約488 MB構成" : "GeoCLIP＋DINOv2などの追加照合");
+    setProgress(78, "④ GeoCLIP候補を表示しました。独立ランドマーク認識を開始します…",
+      "写真・イラスト2方式のCLIP照合を追加します。モデルは初回約200 MBです。");
+    await yieldToBrowser();
+
+    // The separate CLIP head recognizes named landmarks from the image itself.
+    // It never rewrites GeoCLIP coordinates or claims the landmark anchor is the camera position.
+    try {
+      const recognition = await recognizePublicLandmarks(
+        state.analysis.canvas,
+        state.landmarks,
+        (info) => {
+          if (info.status === "landmark-model" || info.status === "landmark-clip-runtime"
+            || info.status === "landmark-clip-ready" || info.status === "landmark-classification"
+            || info.status === "landmark-clip-retry" || info.progress !== undefined) {
+            setProgress(79, info.message || "ランドマーク画像を説明文と比較中…");
+          }
+        }
+      );
+      state.landmarkRecognition = recognition;
+      renderPublicLandmarkRecognition(recognition);
+    } catch (landmarkError) {
+      state.landmarkRecognition = {
+        status: "error",
+        warnings: ["独立ランドマーク認識を利用できません: " + (landmarkError?.message || String(landmarkError))]
+      };
+      renderPublicLandmarkRecognition(state.landmarkRecognition);
+    }
     await yieldToBrowser();
 
     const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 5), (info) => {
@@ -1007,6 +1120,7 @@ async function compareLandmarks() {
       evidence.exif = { gpsPresent: false };
     }
 
+    if (predictionToken !== state.selectionToken) return;
     state.sceneEvidence = evidence;
     renderSceneEvidence(evidence);
 
@@ -1039,6 +1153,7 @@ async function compareLandmarks() {
         }
       }
       regionalReport = attachRegionalStreetEvidence(regionalReport, [...combinedStreetPhotos.values()]);
+      if (predictionToken !== state.selectionToken) return;
       state.regionalEvidence = regionalReport;
       renderRegionalInvestigation(regionalReport);
     } catch (regionalError) {
