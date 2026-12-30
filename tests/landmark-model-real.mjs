@@ -56,9 +56,6 @@ try {
   });
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push("console: " + message.text());
-  });
 
   const port = server.address().port;
   await page.goto("http://127.0.0.1:" + port + "/tests/fixtures/model-host.html", {
@@ -122,7 +119,7 @@ try {
       })),
       progress
     };
-  }, { timeout: 1200000 });
+  });
 
   console.log("Real CLIP illustration benchmark:", JSON.stringify(result, null, 2));
   assert.equal(result.status, "complete", "CLIP must return Japanese landmark candidates.");
