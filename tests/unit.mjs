@@ -351,10 +351,10 @@ check("FAST-BRIEF removes mutual matches with inconsistent image displacement", 
     { x: 0.1, y: 0.1 }, { x: 0.4, y: 0.1 },
     { x: 0.1, y: 0.4 }, { x: 0.4, y: 0.4 }
   ];
-  const query = { descriptors, descriptorRows: 4, descriptorColumns: 32, keypoints: points };
+  const query = { descriptors, descriptorRows: 4, descriptorColumns: 32, keypointPositions: points };
   const reference = {
     descriptors, descriptorRows: 4, descriptorColumns: 32,
-    keypoints: [...points.slice(0, 3), { x: 0.95, y: 0.95 }]
+    keypointPositions: [...points.slice(0, 3), { x: 0.95, y: 0.95 }]
   };
   const result = matchBinaryDescriptors(query, reference);
   assert.equal(result.rawMatches, 4);
