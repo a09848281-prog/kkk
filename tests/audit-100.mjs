@@ -138,7 +138,10 @@ verify(ai.includes("const limit") && ai.includes("slice(0, limit)"), "test mode 
 verify(ai.includes("RawImage.fromBlob"), "Blob input is supported when needed");
 verify(ai.includes("RawImage.fromCanvas"), "local image pixels go straight from Canvas to the model");
 verify(ai.includes("createMultiCropCanvases"), "multi-crop scene ensemble is enabled");
-verify(ai.includes("BATCH_SIZE = 256"), "mobile inference batch size is reduced");
+verify(ai.includes("function getCoordinateBatchSize()")
+  && ai.includes("isAppleMobile || memory <= 4 ? 512")
+  && ai.includes("memory >= 8 ? 2048 : 1024"),
+  "inference batch size adapts to mobile memory and desktop hardware");
 verify(ai.includes("ほぼ単色、ぼけ、または低情報画像"), "featureless photos are rejected instead of guessed");
 verify(ai.includes("nearestDistance <= 5"), "landmark names require a nearby coordinate match");
 verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to the browser");
