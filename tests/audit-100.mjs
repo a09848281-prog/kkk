@@ -181,9 +181,10 @@ verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
 verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "landmark recognition reports combined image and text weights");
-verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312'), "AI module uses the combined Q4 image and text model size");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "CLIP report uses the full image+text weight estimate");
+verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "landmark recognition reports the integrated Q4 ONNX weight");
+verify(app.includes("predictionToken !== state.selectionToken"), "stale recognition results are ignored after photo changes");
+verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4'), "AI module uses the combined Q4 image and text model size");
+verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "CLIP report uses the full image+text weight estimate");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
 verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "CI runs dedicated landmark recognition regression tests");
@@ -207,6 +208,10 @@ verify(html.includes("regionalStrongMatches"), "strong public intersection image
 verify(html.includes("v0.16.0") && !html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.16.0");
 verify(app.includes("wasm-engine.js?v=0.16.0"), "WASM module cache key is refreshed");
 verify(app.includes("regional-engine.js?v=0.16.0"), "regional module cache key is refreshed");
+verify(app.includes("landmark-recognition.js?v=0.16.0"), "landmark recognizer cache key is refreshed");
+verify(html.includes("./src/app.js?v=0.16.0"), "entry JavaScript uses the current cache key");
+verify(html.includes("./styles.css?v=0.16.0"), "entry stylesheet uses the current cache key");
+verify(regional.includes('referrerPolicy: "origin"'), "Nominatim receives an origin-only Referer");
 verify(app.includes("osint-engine.js?v=0.16.0"), "OSINT module cache key is refreshed");
 verify(html.includes("建物形状・地域建築の集計"), "building evidence is presented as aggregate morphology");
 verify(existsSync(resolve(root, "tests/regional-engine.mjs")), "regional regression tests exist");
