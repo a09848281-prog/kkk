@@ -689,7 +689,7 @@ function renderRegionalInvestigation(report) {
       const card = document.createElement("article");
       card.className = "regional-item";
       const title = document.createElement("b");
-      title.textContent = (item.regionName || "候補地域") + " · " + item.roadCount + "方向の道路接続";
+      title.textContent = (item.regionName || "候補地域") + " · " + (item.roadArms || item.roadCount) + "方向の道路接続";
       const detail = document.createElement("small");
       detail.textContent = [
         item.roadNames?.length ? "道路名: " + item.roadNames.join(" / ") : "道路名なし",
