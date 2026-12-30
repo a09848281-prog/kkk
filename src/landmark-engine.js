@@ -1,4 +1,4 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.13.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.14.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -68,7 +68,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.13.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.14.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
@@ -319,7 +319,119 @@ export function poolDinoVprFeatures(output) {
   return normalizeEmbedding(pooled);
 }
 
-export async function extractDinoVprEmbedding(model, canvas) {
+export function dinoPatchFeaturesFromTensor(output) {
+  const data = output?.data;
+  const dims = Array.isArray(output?.dims) ? output.dims.map(Number) : [];
+  if (!data?.length || dims.length < 3 || dims[0] !== 1) {
+    throw new Error("DINOv2局所特徴テンソルのshapeが不正です: " + JSON.stringify(dims));
+  }
+  const tokenRows = dims[dims.length - 2];
+  const columns = dims[dims.length - 1];
+  if (!Number.isInteger(tokenRows) || !Number.isInteger(columns) || tokenRows < 5 || columns < 8
+    || data.length < tokenRows * columns) {
+    throw new Error("DINOv2局所特徴テンソルの要素数が不正です。");
+  }
+  const withoutCls = Math.round(Math.sqrt(tokenRows - 1)) ** 2 === tokenRows - 1;
+  const startRow = withoutCls ? 1 : 0;
+  const rows = tokenRows - startRow;
+  const gridSize = Math.round(Math.sqrt(rows));
+  if (gridSize * gridSize !== rows) {
+    throw new Error("DINOv2パッチ数が正方格子ではありません: " + rows);
+  }
+  const features = new Float32Array(rows * columns);
+  for (let row = 0; row < rows; row++) {
+    const sourceOffset = (row + startRow) * columns;
+    const targetOffset = row * columns;
+    let normSquared = 0;
+    for (let column = 0; column < columns; column++) {
+      const value = Number(data[sourceOffset + column]);
+      if (!Number.isFinite(value)) throw new Error("DINOv2局所特徴に不正な数値があります。");
+      features[targetOffset + column] = value;
+      normSquared += value * value;
+    }
+    const norm = Math.sqrt(normSquared);
+    if (norm < 1e-12) continue;
+    for (let column = 0; column < columns; column++) features[targetOffset + column] /= norm;
+  }
+  return { features, rows, columns, gridSize };
+}
+
+function medianNumber(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+export function matchDinoPatchFeatures(query, reference, options = {}) {
+  const rowsA = Number(query?.rows) || 0;
+  const rowsB = Number(reference?.rows) || 0;
+  const columns = Number(query?.columns) || 0;
+  const gridA = Number(query?.gridSize) || Math.round(Math.sqrt(rowsA));
+  const gridB = Number(reference?.gridSize) || Math.round(Math.sqrt(rowsB));
+  const a = query?.features, b = reference?.features;
+  if (!a?.length || !b?.length || rowsA < 4 || rowsB < 4
+    || columns < 1 || columns !== Number(reference?.columns)
+    || a.length < rowsA * columns || b.length < rowsB * columns
+    || gridA * gridA !== rowsA || gridB * gridB !== rowsB) {
+    return { matches: 0, inliers: 0, coverage: 0, similarity: 0, geometricConsistency: 0 };
+  }
+
+  const threshold = Math.max(0.5, Math.min(0.98, Number(options.minSimilarity) || 0.72));
+  const bestB = new Int32Array(rowsA);
+  const scoreA = new Float32Array(rowsA);
+  const bestA = new Int32Array(rowsB);
+  const scoreB = new Float32Array(rowsB);
+  bestB.fill(-1); bestA.fill(-1); scoreA.fill(-1); scoreB.fill(-1);
+  for (let i = 0; i < rowsA; i++) {
+    const offsetA = i * columns;
+    for (let j = 0; j < rowsB; j++) {
+      const offsetB = j * columns;
+      let score = 0;
+      for (let k = 0; k < columns; k++) score += a[offsetA + k] * b[offsetB + k];
+      if (score > scoreA[i]) { scoreA[i] = score; bestB[i] = j; }
+      if (score > scoreB[j]) { scoreB[j] = score; bestA[j] = i; }
+    }
+  }
+
+  const pairs = [];
+  const offsetsX = [], offsetsY = [];
+  for (let i = 0; i < rowsA; i++) {
+    const j = bestB[i];
+    if (j < 0 || bestA[j] !== i || scoreA[i] < threshold) continue;
+    const ax = ((i % gridA) + 0.5) / gridA;
+    const ay = (Math.floor(i / gridA) + 0.5) / gridA;
+    const bx = ((j % gridB) + 0.5) / gridB;
+    const by = (Math.floor(j / gridB) + 0.5) / gridB;
+    const dx = ax - bx, dy = ay - by;
+    pairs.push({ i, dx, dy });
+    offsetsX.push(dx); offsetsY.push(dy);
+  }
+  if (!pairs.length) return { matches: 0, inliers: 0, coverage: 0, similarity: 0, geometricConsistency: 0 };
+
+  const medianX = medianNumber(offsetsX);
+  const medianY = medianNumber(offsetsY);
+  const tolerance = Math.max(0.06, Math.min(0.3, Number(options.spatialTolerance) || 0.18));
+  const inliers = pairs.filter((pair) =>
+    Math.hypot(pair.dx - medianX, pair.dy - medianY) <= tolerance
+  );
+  const covered = new Set(inliers.map((pair) => {
+    const x = Math.min(3, Math.floor(((pair.i % gridA) + 0.5) / gridA * 4));
+    const y = Math.min(3, Math.floor((Math.floor(pair.i / gridA) + 0.5) / gridA * 4));
+    return y * 4 + x;
+  }));
+  return {
+    matches: pairs.length,
+    inliers: inliers.length,
+    coverage: Number((covered.size / 16).toFixed(3)),
+    similarity: Number((inliers.length / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2)),
+    geometricConsistency: Number((inliers.length / pairs.length).toFixed(3)),
+    offsetX: Number(medianX.toFixed(3)),
+    offsetY: Number(medianY.toFixed(3))
+  };
+}
+
+export async function extractDinoVprAnalysis(model, canvas) {
   if (!model?.extractor || !canvas || typeof canvas.getContext !== "function") {
     throw new TypeError("DINOv2画像照合に必要なモデルまたはCanvasがありません。");
   }
@@ -328,7 +440,14 @@ export async function extractDinoVprEmbedding(model, canvas) {
     120000,
     "DINOv2画像特徴抽出が120秒でタイムアウトしました。"
   );
-  return poolDinoVprFeatures(output);
+  const embedding = poolDinoVprFeatures(output);
+  let patches = null;
+  try { patches = dinoPatchFeaturesFromTensor(output); } catch { /* global vector remains usable */ }
+  return { embedding, patches };
+}
+
+export async function extractDinoVprEmbedding(model, canvas) {
+  return (await extractDinoVprAnalysis(model, canvas)).embedding;
 }
 
 
@@ -552,7 +671,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.13.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.14.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
