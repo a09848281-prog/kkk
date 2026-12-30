@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fetchWithRetry } from "../src/network.js";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "../src/network.js";
 import { readFileSync } from "node:fs";
 import {
   makeFastBriefFallback
@@ -606,6 +606,49 @@ await checkAsync("network helper retries a dropped connection", async () => {
   assert.equal(response.status, 200);
   assert.equal(calls, 2);
 });
+
+await checkAsync("network helper retries an interrupted JSON response body", async () => {
+  let calls = 0;
+  const encoder = new TextEncoder();
+  const value = await fetchJsonWithRetry("https://example.invalid/json", {}, {
+    attempts: 3, timeoutMs: 5000, baseDelayMs: 0, maxDelayMs: 0,
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('{"ok":'));
+            controller.error(new TypeError("network connection interrupted"));
+          }
+        });
+        return new Response(body, { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+  });
+  assert.deepEqual(value, { ok: true });
+  assert.equal(calls, 2);
+});
+await checkAsync("network helper times out a stalled response body", async () => {
+  const response = await fetchWithRetry("https://example.invalid/stalled", {}, {
+    attempts: 1, timeoutMs: 1000, baseDelayMs: 0,
+    fetchImpl: async () => new Response(new ReadableStream({
+      pull() { return new Promise(() => {}); }
+    }), { status: 200 })
+  });
+  await assert.rejects(() => response.text(), /Response body timed out/i);
+});
+await checkAsync("model operation retry restarts after a transient fetch failure", async () => {
+  let calls = 0;
+  const value = await retryOperation(async () => {
+    calls++;
+    if (calls === 1) throw new TypeError("Failed to fetch");
+    return "model-ready";
+  }, { attempts: 3, baseDelayMs: 0, maxDelayMs: 0 });
+  assert.equal(value, "model-ready");
+  assert.equal(calls, 2);
+});
+
 await checkAsync("network helper does not retry permanent HTTP 404", async () => {
   let calls = 0;
   const response = await fetchWithRetry("https://example.invalid/missing", {}, {

@@ -90,3 +90,13 @@ CI validates JavaScript syntax, unit tests, smoke tests, a 100-point+ static aud
 - Wikimedia Commons API: https://commons.wikimedia.org/wiki/Commons:API
 - OpenStreetMap Overpass API: https://wiki.openstreetmap.org/wiki/Overpass_API
 - Leaflet: https://leafletjs.com/
+
+
+## v0.13.0 network reliability
+
+- Response-body inactivity is detected after a bounded no-data interval. A stalled streaming response is aborted rather than hanging indefinitely.
+- JSON and image responses retry the complete request when the body is interrupted or truncated; permanent HTTP errors such as 404 are not retried.
+- GeoCLIP, DINOv2, and optional StreetCLIP model initialization retry the affected model load after transient download failures. Large model files stay streamed instead of being buffered into a second in-memory copy.
+- Overpass, KartaView/Wikimedia JSON, the GPS gallery, and Japan land geometry use full request-plus-body retries.
+- Leaflet tries jsDelivr first and falls back to unpkg if the first CDN cannot be reached.
+- Retries improve recovery but cannot bypass a persistently blocked provider, DNS failure, browser CORS restriction, or a device running out of memory.

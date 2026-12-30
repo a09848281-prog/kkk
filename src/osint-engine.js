@@ -1,12 +1,12 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.12.1";
-import { fetchWithRetry } from "./network.js?v=0.12.1";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.13.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.13.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
   loadDinoVprModel,
   extractDinoVprEmbedding,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.12.1";
+} from "./landmark-engine.js?v=0.13.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -284,12 +284,9 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
 }
 
 async function fetchJson(url, timeoutMs = 25000) {
-  const response = await fetchWithRetry(url, {
+  return fetchJsonWithRetry(url, {
     mode: "cors", headers: { Accept: "application/json" }
-  }, { attempts: 2, timeoutMs, baseDelayMs: 450, maxDelayMs: 1800 });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  return withTimeout(response.json(), timeoutMs,
-    "JSON応答の読み込みが " + Math.round(timeoutMs / 1000) + " 秒でタイムアウトしました。");
+  }, { attempts: 3, timeoutMs, baseDelayMs: 450, maxDelayMs: 2400 });
 }
 
 function metadataValue(metadata, key) {
@@ -458,15 +455,11 @@ export function matchBinaryDescriptors(query, reference) {
 }
 
 async function canvasFromRemoteImage(url) {
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+  const blob = await fetchBlobWithRetry(url, { mode: "cors" }, {
+    attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800
+  });
+  const bitmap = await createImageBitmap(blob);
   try {
-    const response = await fetchWithRetry(url, { mode: "cors" }, {
-      attempts: 2, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1200
-    });
-    if (!response.ok) throw new Error("画像HTTP " + response.status);
-    const blob = await response.blob();
-    const bitmap = await createImageBitmap(blob);
     try {
       const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
@@ -476,11 +469,8 @@ async function canvasFromRemoteImage(url) {
       if (!context) throw new Error("比較用Canvasを初期化できません。");
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       return canvas;
-    } finally {
-      bitmap.close?.();
-    }
   } finally {
-    if (timer) clearTimeout(timer);
+    bitmap.close?.();
   }
 }
 
@@ -595,22 +585,12 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       onProgress({ status: "osm", message: "OpenStreetMapで候補周辺の道路・建物・水辺・地形を照合中…" });
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 35000) : null;
-      let response;
-      try {
-        response = await fetchWithRetry(endpoint, {
-          method: "POST",
-          mode: "cors",
-          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
-          body: "data=" + encodeURIComponent(query),
-          signal: controller?.signal
-        }, { attempts: 1, timeoutMs: 32000 });
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-      if (!response.ok) throw new Error("Overpass HTTP " + response.status);
-      const data = await response.json();
+      const data = await fetchJsonWithRetry(endpoint, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
+        body: "data=" + encodeURIComponent(query)
+      }, { attempts: 2, timeoutMs: 32000, baseDelayMs: 700, maxDelayMs: 2500 });
       const elements = Array.isArray(data?.elements) ? data.elements : [];
       return points.map((candidate, index) => ({
         candidateId: candidate.id,

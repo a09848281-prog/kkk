@@ -1,4 +1,4 @@
-import { fetchWithRetry } from "./network.js?v=0.12.1";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.13.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -68,7 +68,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetchWithRetry(new URL("../data/landmarks.json?v=0.12.1", import.meta.url),
+  const response = await fetchWithRetry(new URL("../data/landmarks.json?v=0.13.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400 });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await withTimeout(response.json(), 20000,
@@ -160,17 +160,21 @@ export async function loadGeoClipModels(onProgress = () => {}) {
     configureRuntime(env);
 
     progress(onProgress, "runtime", "GeoCLIPの画像処理設定を準備中…");
-    const processor = await withTimeout(
+    const processor = await retryOperation(() => withTimeout(
       AutoProcessor.from_pretrained(PROCESSOR_ID),
       120000,
       "CLIP画像プロセッサーの取得が2分でタイムアウトしました。"
-    );
+    ), {
+      attempts: 3, baseDelayMs: 1200, maxDelayMs: 6000,
+      onRetry: ({ attempt, delayMs }) => progress(onProgress, "retry",
+        "CLIP画像プロセッサーの通信が不安定です。再取得します（" + (attempt + 1) + "/3、" + Math.ceil(delayMs / 1000) + "秒後）。")
+    });
 
     let visionModel;
     let locationModel;
     try {
       progress(onProgress, "runtime", "GeoCLIP画像モデル BnB4（約180 MB）を取得・初期化中…");
-      visionModel = await withTimeout(
+      visionModel = await retryOperation(() => withTimeout(
         AutoModel.from_pretrained(MODEL_ID, {
           model_file_name: "vision_model",
           dtype: "bnb4",
@@ -179,10 +183,16 @@ export async function loadGeoClipModels(onProgress = () => {}) {
         }),
         900000,
         "GeoCLIP画像モデルの取得・初期化が15分でタイムアウトしました。"
-      );
+      ), {
+        attempts: 3, baseDelayMs: 2000, maxDelayMs: 10000,
+        onRetry: ({ attempt, delayMs, error }) => progress(onProgress, "retry",
+          "画像モデルの受信が途中で失敗しました。モデルファイルを最初から再取得します（"
+          + (attempt + 1) + "/3、" + Math.ceil(delayMs / 1000) + "秒後）。"
+          + (error?.message ? " " + error.message : ""))
+      });
 
       progress(onProgress, "runtime", "GeoCLIP GPS座標モデル UINT8（約9.5 MB）を取得・初期化中…");
-      locationModel = await withTimeout(
+      locationModel = await retryOperation(() => withTimeout(
         AutoModel.from_pretrained(MODEL_ID, {
           model_file_name: "location_model",
           dtype: "uint8",
@@ -191,7 +201,11 @@ export async function loadGeoClipModels(onProgress = () => {}) {
         }),
         300000,
         "GeoCLIP座標モデルの取得・初期化が5分でタイムアウトしました。"
-      );
+      ), {
+        attempts: 3, baseDelayMs: 1000, maxDelayMs: 5000,
+        onRetry: ({ attempt, delayMs }) => progress(onProgress, "retry",
+          "GPS座標モデルの通信を再試行します（" + (attempt + 1) + "/3、" + Math.ceil(delayMs / 1000) + "秒後）。")
+      });
 
       progress(onProgress, "ready", "GeoCLIP BnB4 + UINT8 / WASM の準備完了（モデル重み合計 約190 MB）", {
         modelId: MODEL_ID,
@@ -263,7 +277,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
     }
     configureRuntime(transformers.env);
     progress(onProgress, "dino-runtime", "独立画像照合器 DINOv2-small Q4（約15 MB）を準備中…");
-    const extractor = await withTimeout(
+    const extractor = await retryOperation(() => withTimeout(
       transformers.pipeline("image-feature-extraction", DINO_VPR_MODEL_ID, {
         device: "wasm",
         dtype: "q4",
@@ -271,7 +285,11 @@ export async function loadDinoVprModel(onProgress = () => {}) {
       }),
       600000,
       "DINOv2-smallの取得・初期化が10分でタイムアウトしました。"
-    );
+    ), {
+      attempts: 2, baseDelayMs: 1800, maxDelayMs: 6000,
+      onRetry: ({ attempt }) => progress(onProgress, "retry",
+        "DINOv2モデルの取得を再試行します（" + (attempt + 1) + "/2）。")
+    });
     progress(onProgress, "dino-ready", "DINOv2-small Q4 / WASMの準備完了。");
     return { extractor, modelId: DINO_VPR_MODEL_ID, device: "wasm" };
   })().catch((error) => {
@@ -342,14 +360,18 @@ export async function classifyJapanPrefectures(imageInput, onProgress = () => {}
   let classifier = null;
   try {
     progress(onProgress, "runtime", "StreetCLIP Q4F16（約298 MB）で日本47都道府県を判定中…");
-    classifier = await withTimeout(
+    classifier = await retryOperation(() => withTimeout(
       transformers.pipeline("zero-shot-image-classification", STREETCLIP_MODEL_ID, {
         device: "wasm", dtype: "q4f16",
         progress_callback: modelProgress(onProgress, "StreetCLIP model_q4f16.onnx")
       }),
       900000,
       "StreetCLIPモデルの取得・初期化が15分でタイムアウトしました。"
-    );
+    ), {
+      attempts: 2, baseDelayMs: 2500, maxDelayMs: 8000,
+      onRetry: ({ attempt }) => progress(onProgress, "retry",
+        "StreetCLIPの大容量モデル取得を再試行します（" + (attempt + 1) + "/2）。")
+    });
     const output = await withTimeout(
       classifier(imageInput, JAPAN_PREFECTURE_CHOICES.map((item) => item.label)),
       600000,
@@ -444,12 +466,9 @@ async function loadCoordinateGallery() {
     ];
     for (const url of urls) {
       try {
-        const response = await fetchWithRetry(url, { mode: "cors", cache: "force-cache" }, {
-          attempts: 3, timeoutMs: 60000, baseDelayMs: 700, maxDelayMs: 5000
+        const data = await fetchJsonWithRetry(url, { mode: "cors", cache: "force-cache" }, {
+          attempts: 4, timeoutMs: 90000, baseDelayMs: 700, maxDelayMs: 5000
         });
-        if (!response.ok) throw new Error("GPSギャラリー HTTP " + response.status);
-        const data = await withTimeout(response.json(), 90000,
-          "GPSギャラリーの読み込みが90秒でタイムアウトしました。");
         if (!Array.isArray(data) || data.length < 1000) {
           throw new Error("GPSギャラリーの形式または件数が正しくありません。");
         }
@@ -536,13 +555,10 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.12.1", import.meta.url);
-    const response = await fetchWithRetry(url, { cache: "force-cache" }, {
+    const url = new URL("../data/japan-land.json?v=0.13.0", import.meta.url);
+    const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
-    if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
-    const data = await withTimeout(response.json(), 30000,
-      "日本の陸地境界データの読み込みが30秒でタイムアウトしました。");
     if (data?.type !== "FeatureCollection" || !Array.isArray(data.features) || data.features.length < 40) {
       throw new Error("日本の陸地境界データの形式が正しくありません。");
     }
