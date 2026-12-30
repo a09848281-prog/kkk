@@ -47,7 +47,7 @@ const eiffel = {
 };
 
 test("recognition version and prompt modes cover photography and illustration", () => {
-  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.17.0");
+  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.18.0");
   assert.deepEqual(LANDMARK_PROMPT_MODES.map((mode) => mode.id), ["photograph", "illustration"]);
   assert.ok(LANDMARK_PROMPT_MODES.every((mode) => mode.template.includes("{}")));
 });
