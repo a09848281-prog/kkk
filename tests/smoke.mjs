@@ -111,7 +111,7 @@ assert.match(ai, /matchDinoPatchFeatures/);
 assert.match(osint, /dinoPatch/);
 assert.match(osint, /geometricConsistency/);
 assert.match(osint, /sampleTerrainProfiles/);
-assert.match(terrain, /getelevation\\.php/);
+assert.match(terrain, /getelevation\.php/);
 assert.match(terrain, /makeTerrainSampleCoordinates/);
 assert.match(terrain, /parseGsiElevation/);
 assert.match(app, /ensureMetadataParsed/);
