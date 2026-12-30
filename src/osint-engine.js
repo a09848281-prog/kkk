@@ -1,5 +1,5 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.14.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.14.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.16.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.16.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
@@ -7,8 +7,8 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.15.1";
-import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.14.0";
+} from "./landmark-engine.js?v=0.16.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.16.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",

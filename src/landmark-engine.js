@@ -1,9 +1,10 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.14.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.16.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
 let galleryPromise;
 let dinoVprPromise;
+let publicLandmarkClassifierPromise;
 const TRANSFORMERS_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
   "https://esm.sh/@huggingface/transformers@3.8.1?bundle",
@@ -69,7 +70,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.14.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.16.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
@@ -295,6 +296,57 @@ export async function loadDinoVprModel(onProgress = () => {}) {
     throw error;
   });
   return dinoVprPromise;
+}
+
+export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 315;
+
+export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
+  if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
+  publicLandmarkClassifierPromise = (async () => {
+    const transformers = await importTransformers(onProgress);
+    if (typeof transformers.pipeline !== "function") {
+      throw new Error("Transformers.js zero-shot-image-classification pipelineがありません。");
+    }
+    configureRuntime(transformers.env);
+    progress(onProgress, "landmark-clip-runtime",
+      "独立ランドマーク認識 CLIP Q4 CPU（画像189 MB＋文章126 MB）を準備中…");
+    const classifier = await retryOperation(() => withTimeout(
+      transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
+        device: "wasm",
+        dtype: "q4",
+        progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4.onnx")
+      }),
+      900000,
+      "ランドマーク認識CLIPの取得・初期化が15分でタイムアウトしました。"
+    ), {
+      attempts: 2,
+      baseDelayMs: 2000,
+      maxDelayMs: 10000,
+      onRetry: ({ attempt, error }) => progress(onProgress, "landmark-clip-retry",
+        "CLIPモデルの取得に失敗したため再試行します（" + (attempt + 1) + "/2）。"
+        + (error?.message ? " " + error.message : ""))
+    });
+    progress(onProgress, "landmark-clip-ready",
+      "独立ランドマーク認識CLIP Q4 / WASM CPUの準備完了。");
+    return classifier;
+  })().catch((error) => {
+    publicLandmarkClassifierPromise = null;
+    throw error;
+  });
+  return publicLandmarkClassifierPromise;
+}
+
+export async function releasePublicLandmarkClassifier() {
+  const promise = publicLandmarkClassifierPromise;
+  publicLandmarkClassifierPromise = null;
+  if (!promise) return;
+  try {
+    const classifier = await promise;
+    await classifier?.dispose?.();
+  } catch {
+    // A failed load has no live pipeline to dispose.
+  }
 }
 
 export function poolDinoVprFeatures(output) {
@@ -708,7 +760,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.14.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.16.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });

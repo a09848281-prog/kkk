@@ -25,6 +25,7 @@ jobs:
           node --check src/image-normalizer.js
           node --check src/wasm-engine.js
           node --check src/landmark-engine.js
+          node --check src/landmark-recognition.js
           node --check src/osint-engine.js
           node --check src/terrain-engine.js
           node --check src/regional-engine.js

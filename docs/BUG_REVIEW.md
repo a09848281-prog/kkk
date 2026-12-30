@@ -1,6 +1,6 @@
-# v0.15.1 bug review — NOVA GEO INTELLIGENCE
+# v0.16.0 bug review — NOVA GEO INTELLIGENCE
 
-Review scope: v0.15.1 browser app, including the v0.15.0 regional investigation and cache/Referer hotfixes. This is a code-level review and regression list, not a claim that every device/network configuration has been tested. Items marked fixed have a code change; items marked test-backed have a corresponding unit/regression assertion where noted.
+Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional investigation branch. This is a code-level review and regression list, not a claim that every device/network configuration has been tested. Items marked fixed have a code change; items marked test-backed have a corresponding unit/regression assertion where noted.
 
 | # | Finding | Impact | Status / evidence |
 |---:|---|---|---|
@@ -29,10 +29,13 @@ Review scope: v0.15.1 browser app, including the v0.15.0 regional investigation 
 | 23 | Municipality display precedence could prefer a neighborhood suburb over a city/ward when both were present | Region label could become too narrow or incorrect | Fixed; city/ward fields take precedence; regression test |
 | 24 | Only the first three GeoCLIP results entered regional corroboration | A high first-ranked prefecture could crowd out distant alternatives | Fixed; top ten candidates enter diversity selection, up to five separated seeds retained |
 | 25 | Intersection reference imagery was initially only linked from the already-fetched top-candidate set | Many enumerated intersections had no direct nearby-image lookup | Improved; separate rate-limited search for up to 20 selected intersections, then visual reranking |
-
-| 26 | HTML app entry, stylesheet and a changed OSINT module retained v0.14.0 query-string cache keys | A browser could continue loading cached v0.14.0 app code/CSS/OSINT logic instead of the new regional UI | Fixed in v0.15.1; exact app, stylesheet and changed module URLs now use v0.15.1 and are asserted by CI |
-| 27 | A global no-referrer policy suppressed the Referer on public Nominatim requests | The request could fail the public endpoint's app-identification requirement | Fixed in v0.15.1; the Nominatim fetch explicitly sends only the site origin as Referer |
-| 28 | A static audit searched for the substring v0.14.0 but did not detect the actual ?v=0.14.0 query keys | The cache regression passed an ineffective audit assertion | Fixed; CI now checks exact stylesheet, app-entry and changed-module URL patterns |
+| 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.16.0 cache keys applied consistently to app shell and nested modules |
+| 27 | Regional seed normalizer retained a hard cap of three while the UI requested five | The regional investigator silently discarded two geographically separated candidates | Fixed; engine cap and regression test now use five |
+| 28 | Landmark recognition initially selected Q4F16 weights while the application used WASM CPU | FP16-oriented quantization can be slower or unsupported on CPU | Fixed; use the model's Q4 image/text ONNX files for WASM CPU |
+| 29 | Initial CLIP model-size estimate counted only the smaller Q4F16 pair | Total download and peak memory budget was understated after switching to CPU Q4 | Fixed; Q4 image + text pair is documented as approximately 315 MB and total weights around 522 MB |
+| 30 | Landmark names were assigned using the nearest predicted coordinate only; image pixels were never classified against named structures | A stylized Tokyo Tower illustration could not trigger an independent Tokyo Tower identity result | Fixed in v0.16.0; separate CLIP zero-shot classification compares photo and illustration prompts. Actual model accuracy still requires a ground-truth benchmark |
+| 31 | Global no-referrer policy suppressed the Referer on public Nominatim requests | Reverse geocoding could fail the public endpoint's client-identification requirement | Fixed; requests send only the application origin as Referer |
+| 32 | Static audit checked for a version substring but did not verify exact URL query keys | Old cached app-shell modules could pass an ineffective audit | Fixed; CI now checks exact v0.16.0 entry, stylesheet and nested-module cache keys |
 
 ## Validation map
 

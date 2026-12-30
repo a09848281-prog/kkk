@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f8fc">
-  <meta name="description" content="写真を端末内で解析し、日本全国の候補をGeoCLIP・DINOv2・公開地理データ・市区町村別の道路／交差点参照画像で追加検証する研究用Webアプリ。">
+  <meta name="description" content="写真・イラストを端末内で解析し、日本全国の位置候補をGeoCLIP・DINOv2・CLIPランドマーク認識・公開地理データで追加検証する研究用Webアプリ。">
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.15.1">
+  <link rel="stylesheet" href="./styles.css?v=0.16.0">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin="" onerror="this.onerror=null;this.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';"></script>
-  <script type="module" src="./src/app.js?v=0.15.1"></script>
+  <script type="module" src="./src/app.js?v=0.16.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.15.1</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.16.0</span></div>
   </header>
 
   <main class="layout">
@@ -109,6 +109,18 @@
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
       <p class="disclaimer">GeoCLIPの順位とStreetCLIPの都道府県スコアは候補の相対評価であり、成功確率ではありません。StreetCLIPの県予測だけでGeoCLIP候補を削除せず、追加探索に利用します。300 mの探索間隔は測位精度を意味しません。推定座標は撮影GPSを保証しません。</p>
+    </section>
+
+    <section class="panel landmark-recognition-panel" id="landmarkRecognitionPanel">
+      <div class="panel-heading">
+        <div><span class="step">03+</span><h2>ランドマーク独立認識（イラスト対応）</h2></div>
+        <span class="pill" id="landmarkRecognitionStatus">位置推定後に実行</span>
+      </div>
+      <p class="evidence-intro">GeoCLIPのGPS順位とは別に、CLIP画像・文章モデルで画像そのものを東京タワー、スカイツリー、各地のテレビ塔、城・寺社などの説明文と比較します。「写真」と「イラスト／描画」の2通りで判定し、画風の違いによる取りこぼしを減らします。</p>
+      <div class="model-size"><strong>追加モデル重み：約315 MB（初回のみ）</strong><small>CLIP ViT-B/32 Q4の画像・文章ONNXモデル（画像約189 MB＋文章約126 MB）。GeoCLIP・DINOv2と合わせたモデル重みの概算は約522 MBです。端末内WASM CPUで推論し、画像そのものを外部へ送信しません。設定・トークナイザー等の追加ファイルと実行時メモリは別途必要です。</small></div>
+      <div id="landmarkRecognitionSummary" class="landmark-recognition-summary">位置推定後に独立したランドマーク認識を実行します。</div>
+      <div id="landmarkRecognitionResults" class="landmark-recognition-results"></div>
+      <p class="disclaimer">CLIPスコアは候補ラベル間の相対的な意味一致であり、成功確率・GPS精度ではありません。表示する座標はランドマーク自体の基準位置で、撮影者の位置を示すものではありません。似た塔や城があるため、地図・候補画像を必ず確認してください。</p>
     </section>
 
     <section class="panel scene-evidence-panel" id="sceneEvidencePanel">
