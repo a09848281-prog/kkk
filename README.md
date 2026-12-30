@@ -1,7 +1,24 @@
-# NOVA GEO INTELLIGENCE v0.16.0
+# NOVA GEO INTELLIGENCE v0.19.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
+
+## v0.19.0 prediction, evidence and offline setup improvements
+
+- The Japan search now combines the GeoCLIP coordinate gallery with an independent nationwide 8 km reference grid across all 47 prefectures. The grid spacing is a search-sampling interval, **not** a location-accuracy guarantee.
+- GeoCLIP coordinate embeddings are precomputed during first-run setup and stored in IndexedDB. Later predictions reuse stored coordinate vectors instead of recomputing every location embedding. If persistent storage is unavailable or full, setup reports that limitation rather than claiming the cache was saved.
+- A strong KartaView match must pass image-similarity and local geometric-consistency checks. Its public reference-photo GPS is presented as a separate candidate with thumbnail and source link. The reference-photo GPS is not claimed to be the uploaded photo's exact capture coordinate.
+- The map uses official GSI standard-map and seamless-aerial-photo tiles, with OpenStreetMap as a fallback if the standard GSI tiles cannot load. Aerial-photo tiles are available at zoom levels 14–18.
+- The first-run setup button downloads GeoCLIP, DINOv2, landmark CLIP, OCR language data, static Japan data, the coordinate-vector cache and the app/map runtime. Expected model weights are approximately 400 MB; OCR, coordinate vectors, browser runtime and other assets add storage. The app checks a 1 GB added-storage budget, but browser quotas and persistent-storage permission vary by device.
+- GeoCLIP-only candidates are explicitly labelled "未検証". The candidate list first shows an early provisional ranking, then replaces it with evidence-aware results after the public-data checks finish.
+
+## Important accuracy and service limitations
+
+- A high image-similarity score is not a probability and does not prove that a place is correct. Photos without identifiable public reference imagery, GPS metadata, readable place names or distinctive geographic clues can remain ambiguous.
+- An 8 km nationwide sampling grid, followed by local refinement, improves geographic coverage but does not imply 8 km or 300 m real-world accuracy.
+- KartaView, OpenStreetMap, Nominatim, Overpass, Wikimedia Commons and GSI are external public services with coverage, availability, licensing, attribution and usage constraints. They may not cover every road or building. This browser prototype does not bulk-download the nationwide map tiles.
+- Photo pixels are processed locally, but OCR-derived search terms and candidate coordinates are sent to the public services listed in the app's privacy notice. Avoid uploading images containing sensitive information.
+- The current app is a research prototype, not a validated commercial geolocation service. Commercial use requires an appropriately licensed data/model stack, a representative held-out Japanese benchmark, false-positive and top-k measurements, privacy/security review, and operating agreements or compliant usage plans for external APIs.
 
 v0.16.0 also carries forward the v0.15.1 geocoding hotfix: public Nominatim reverse-geocoding requests send only the site's origin as Referer, while requests remain serialized and cached. The public Nominatim service is not an unlimited or bulk commercial geocoder; production-scale use requires a compliant provider or self-hosted deployment.
 
