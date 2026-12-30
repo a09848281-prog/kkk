@@ -77,3 +77,15 @@
 .regional-item a,.regional-reference a{font-size:10px;color:#355b91;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .regional-note{margin:4px 0 0;padding:9px 10px;border-left:3px solid #d7e0ef;background:#f7f9fc;color:#65738a;font-size:10px;line-height:1.65;overflow-wrap:anywhere}
 @media(max-width:780px){.regional-grid{grid-template-columns:1fr}.regional-grid>.evidence-box:last-child{grid-column:auto}.regional-list{max-height:360px}}
+
+
+/* v0.16.0 independent landmark recognition */
+.landmark-recognition-panel{margin-top:16px}
+.landmark-recognition-summary{margin:12px 0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#f8faff;color:#46536a;font-size:11px;line-height:1.7}
+.landmark-recognition-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.landmark-recognition-card{display:grid;gap:6px;min-width:0;padding:11px;border:1px solid #e9edf4;border-radius:10px;background:#fff}
+.landmark-recognition-card b{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.landmark-recognition-card small{font-size:10px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
+.landmark-recognition-card a{font-size:10px;color:#355b91;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.landmark-recognition-note{grid-column:1/-1;margin:0;padding:9px 10px;border-left:3px solid #d7e0ef;background:#f7f9fc;color:#65738a;font-size:10px;line-height:1.65;overflow-wrap:anywhere}
+@media(max-width:780px){.landmark-recognition-results{grid-template-columns:1fr}}
