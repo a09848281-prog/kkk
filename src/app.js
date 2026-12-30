@@ -681,7 +681,7 @@ function renderRegionalInvestigation(report) {
 
   const intersections = report.regions.flatMap((region) =>
     (region.features?.intersections || []).map((item) => ({ ...item, regionName: region.displayName }))
-  ).slice(0, 40);
+  ).slice(0, 500);
   if (!intersections.length) {
     intersectionsNode.textContent = "取得範囲内にOSM交差点候補がありません。OSM未登録・取得範囲外の可能性があります。";
   } else {
@@ -738,6 +738,12 @@ function renderRegionalInvestigation(report) {
   privacyNote.textContent = "住宅一軒ごとの住所・所有者・個人宅候補は表示しません。建物データは地域の建物密度・形状傾向の集計に使います。OSM未登録の建物や色は検出できません。";
   buildingsNode.append(privacyNote);
 
+  const referenceBudget = document.createElement("p");
+  referenceBudget.className = "regional-note";
+  referenceBudget.textContent = "交差点候補から公開道路画像を最大 "
+    + (report.streetImageSearchTargets || 0) + " 地点で検索し、取得画像 "
+    + (report.streetImagePhotos || 0) + " 枚を比較しました。公開画像の有無・API制限により未調査地点があります。";
+  referencesNode.append(referenceBudget);
   const refs = report.streetReferences || [];
   if (!refs.length) {
     referencesNode.textContent = "取得した交差点候補に近接する公開道路参照画像はありません。撮影画像がある地域でも、提供範囲・撮影方向・CORS制限により一致画像が得られない場合があります。";
