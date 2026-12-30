@@ -3,7 +3,7 @@ import { normalizeImageFile } from "./image-normalizer.js?v=0.14.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.14.0";
 import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.14.0";
 import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.14.0";
-import { investigateJapanRegions, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.15.0";
+import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.15.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -964,7 +964,24 @@ async function compareLandmarks() {
           setProgress(93, info.message || "市区町村データを照合中…");
         }
       }, { maxSeeds: 3, fallbackRadiusMeters: 1800 });
-      regionalReport = attachRegionalStreetEvidence(regionalReport, evidence.streetView || []);
+      const municipalPhotos = await searchMunicipalStreetImages(
+        state.analysis.canvas,
+        regionalReport,
+        (info) => {
+          if (info.status === "regional-street-search" || info.status === "regional-street-warning"
+            || info.status === "streetview") {
+            setProgress(96, info.message || "交差点付近の公開参照画像を照合中…");
+          }
+        },
+        { maxIntersections: 20, separationMeters: 180, useDino: true }
+      );
+      const combinedStreetPhotos = new Map();
+      for (const photo of [...(evidence.streetView || []), ...municipalPhotos]) {
+        if (photo?.id && !combinedStreetPhotos.has(String(photo.id))) {
+          combinedStreetPhotos.set(String(photo.id), photo);
+        }
+      }
+      regionalReport = attachRegionalStreetEvidence(regionalReport, [...combinedStreetPhotos.values()]);
       state.regionalEvidence = regionalReport;
       renderRegionalInvestigation(regionalReport);
     } catch (regionalError) {
