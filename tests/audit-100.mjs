@@ -156,7 +156,7 @@ verify(existsSync(resolve(root, "src/regional-engine.js")), "municipal regional 
 for (const token of [
   "NOMINATIM_URL","normalizeMunicipality","relationToAreaId","buildRegionalOverpassQuery",
   "extractRoadIntersections","extractRegionalFeatures","extractVisualClues","investigateJapanRegions",
-  "attachRegionalStreetEvidence","strongReferenceMatches","KartaView","maxElements","cache"
+  "attachRegionalStreetEvidence","strongReferenceMatches","KartaView","maxElements","lastOverpassRequestAt","farthest-point sampling","cache"
 ]) verify(regional.includes(token), "regional engine includes " + token);
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
 verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
