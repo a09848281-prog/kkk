@@ -248,7 +248,13 @@ async function requestOverpass(query, onProgress) {
         baseDelayMs: 900,
         maxDelayMs: 4000
       });
-      if (Array.isArray(payload?.elements)) return { payload, endpoint, error: "" };
+      if (Array.isArray(payload?.elements)) {
+        const remark = String(payload.remark || "").trim();
+        return {
+          payload, endpoint,
+          error: remark ? "Overpassから部分応答の警告が返されました: " + remark.slice(0, 500) : ""
+        };
+      }
       failures.push(new URL(endpoint).host + ": 応答形式が不正");
     } catch (error) {
       failures.push(new URL(endpoint).host + ": " + (error?.message || String(error)));
@@ -374,6 +380,8 @@ export function extractRegionalFeatures(elements, options = {}) {
     return true;
   });
   const buildings = [];
+  const buildingTypeCounts = Object.create(null);
+  const buildingColourCounts = Object.create(null);
   const pois = [];
   const roads = [];
   for (const element of unique) {
@@ -384,6 +392,12 @@ export function extractRegionalFeatures(elements, options = {}) {
       roads.push({ id, name: elementName(tags), highway: String(tags.highway), ...point });
     }
     if (tags.building) {
+      const buildingType = String(tags.building);
+      buildingTypeCounts[buildingType] = (buildingTypeCounts[buildingType] || 0) + 1;
+      const buildingColour = String(tags["building:colour"] || tags.colour || "").trim();
+      const roofColour = String(tags["roof:colour"] || "").trim();
+      if (buildingColour) buildingColourCounts[buildingColour] = (buildingColourCounts[buildingColour] || 0) + 1;
+      if (roofColour) buildingColourCounts["roof:" + roofColour] = (buildingColourCounts["roof:" + roofColour] || 0) + 1;
       const levelsValue = String(tags["building:levels"] ?? "").trim();
       const heightValue = String(tags.height ?? "").trim();
       buildings.push({
@@ -391,11 +405,11 @@ export function extractRegionalFeatures(elements, options = {}) {
         // Names/coordinates are retained for internal geometry correlation only.
         // Residential address-level output is intentionally not exposed.
         name: elementName(tags),
-        building: String(tags.building),
+        building: buildingType,
         levels: levelsValue && Number.isFinite(Number(levelsValue)) ? Number(levelsValue) : null,
         height: heightValue && Number.isFinite(Number(heightValue)) ? Number(heightValue) : null,
-        buildingColour: String(tags["building:colour"] || tags.colour || ""),
-        roofColour: String(tags["roof:colour"] || ""),
+        buildingColour,
+        roofColour,
         lat: point?.lat ?? null,
         lon: point?.lon ?? null
       });
@@ -410,22 +424,32 @@ export function extractRegionalFeatures(elements, options = {}) {
       });
     }
   }
-  const intersections = extractRoadIntersections(unique);
+  const allIntersections = extractRoadIntersections(unique, { limit: 2000 });
   const buildingLimit = Math.round(clamp(options.buildingLimit, 1, 1000, REGIONAL_LIMITS.maxBuildings));
   const poiLimit = Math.round(clamp(options.poiLimit, 1, 1000, REGIONAL_LIMITS.maxPois));
+  const intersectionLimit = REGIONAL_LIMITS.maxIntersections;
+  const intersectionTruncated = allIntersections.length >= 2000 || allIntersections.length > intersectionLimit;
+  const buildingDetailsTruncated = buildings.length > buildingLimit;
+  const poiDetailsTruncated = pois.length > poiLimit;
   return {
     counts: {
       elements: unique.length,
       roads: roads.length,
       buildings: buildings.length,
-      intersections: intersections.length,
+      intersections: allIntersections.length,
       pois: pois.length
     },
     roads: roads.slice(0, 1000),
     buildings: buildings.slice(0, buildingLimit),
-    intersections,
+    buildingTypeCounts,
+    buildingColourCounts,
+    intersections: allIntersections.slice(0, intersectionLimit),
+    intersectionTruncated,
     pois: pois.slice(0, poiLimit),
+    buildingDetailsTruncated,
+    poiDetailsTruncated,
     truncated: unique.length >= REGIONAL_LIMITS.maxElements
+      || intersectionTruncated || buildingDetailsTruncated || poiDetailsTruncated
   };
 }
 
@@ -677,7 +701,7 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
     if (areaId) {
       const areaQuery = buildRegionalOverpassQuery(primarySeed, { relationId: group.municipality.relationId });
       const areaResponse = await requestOverpass(areaQuery, onProgress);
-      if (Array.isArray(areaResponse.payload?.elements) && areaResponse.payload.elements.length) {
+      if (!areaResponse.error && Array.isArray(areaResponse.payload?.elements) && areaResponse.payload.elements.length) {
         elements = areaResponse.payload.elements;
         endpoint = areaResponse.endpoint;
         coverage = "行政区域境界に基づくOSMデータ範囲";
@@ -697,7 +721,7 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
       for (const seed of group.seeds) {
         const fallbackQuery = buildRegionalOverpassQuery(seed, { radiusMeters: radius });
         const fallbackResponse = await requestOverpass(fallbackQuery, onProgress);
-        if (Array.isArray(fallbackResponse.payload?.elements)) {
+        if (!fallbackResponse.error && Array.isArray(fallbackResponse.payload?.elements)) {
           fallbackElements.push(...fallbackResponse.payload.elements);
           endpoint ||= fallbackResponse.endpoint;
         } else if (fallbackResponse.error) {
@@ -838,11 +862,11 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
         }
       }
     } catch (error) {
-      onProgress({
-        status: "regional-street-warning",
-        message: "交差点 " + target.id + " の参照画像を取得できません: "
-          + (error?.message || String(error))
-      });
+      const warning = "交差点 " + target.id + " の参照画像を取得できません: "
+        + (error?.message || String(error));
+      report.warnings ||= [];
+      report.warnings.push(warning);
+      onProgress({ status: "regional-street-warning", message: warning });
     }
   }
 
@@ -852,10 +876,10 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
   try {
     return await rankKartaViewMatches(canvas, photos, onProgress, { useDino: options.useDino !== false });
   } catch (error) {
-    onProgress({
-      status: "regional-street-warning",
-      message: "交差点参照画像の視覚比較を利用できません: " + (error?.message || String(error))
-    });
+    const warning = "交差点参照画像の視覚比較を利用できません: " + (error?.message || String(error));
+    report.warnings ||= [];
+    report.warnings.push(warning);
+    onProgress({ status: "regional-street-warning", message: warning });
     return photos.map((photo) => ({
       ...photo,
       visualMatches: null,
@@ -869,13 +893,17 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
 
 export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMeters = REGIONAL_LIMITS.referenceLinkDistanceMeters) {
   if (!report || !Array.isArray(report.regions)) return report;
+  report.summary ||= {};
   const intersections = report.regions.flatMap((region) => region.features?.intersections || []);
+  const seenPhotoIds = new Set();
   const links = [];
   const limit = clamp(maxDistanceMeters, 50, 1500, REGIONAL_LIMITS.referenceLinkDistanceMeters);
   for (const photo of Array.isArray(photos) ? photos : []) {
     // KartaView rank results expose latitude/longitude, not lat/lon.
     const photoPoint = { lat: Number(photo?.latitude ?? photo?.lat), lon: Number(photo?.longitude ?? photo?.lon) };
-    if (!isValidJapanSeed(photoPoint)) continue;
+    const photoId = String(photo?.id || "");
+    if (!isValidJapanSeed(photoPoint) || (photoId && seenPhotoIds.has(photoId))) continue;
+    if (photoId) seenPhotoIds.add(photoId);
     let closest = null;
     for (const intersection of intersections) {
       const distanceMeters = haversineMeters(photoPoint, intersection);
