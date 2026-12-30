@@ -105,6 +105,8 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
   const top = japanRanked[0] || null;
   const second = japanRanked[1] || null;
   const margin = top ? top.score - (second?.score ?? 0) : null;
+  const overallTop = allRanked[0] || null;
+  const winsOverall = Boolean(top && overallTop?.id === top.id);
   const overallPhotographTop = photograph[0] ? byLabel.get(photograph[0].label) || null : null;
   const overallIllustrationTop = illustration[0] ? byLabel.get(illustration[0].label) || null : null;
 
@@ -131,6 +133,10 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
       score: top.score,
       margin,
       crossPromptAgreement: top.crossPromptAgreement,
+      winsOverall,
+      overallTopId: overallTop?.id || null,
+      overallTopName: overallTop?.name || "",
+      requiresReview: !winsOverall || !top.crossPromptAgreement,
       winningStyle: top.winningStyle,
       photographRank: top.photographRank,
       illustrationRank: top.illustrationRank,
@@ -139,7 +145,8 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
     } : null,
     styleTopAgreement: Boolean(overallPhotographTop && overallIllustrationTop
       && overallPhotographTop.id === overallIllustrationTop.id),
-    note: "CLIPは画像と説明文の意味的一致を比較します。スコアは確率・実際の撮影地点・測位誤差ではありません。イラストは学習データとの画風差が残るため、上位候補を必ず確認してください。"
+    overallTop: overallTop ? { id: overallTop.id, name: overallTop.name, isNegative: Boolean(overallTop.isNegative) } : null,
+    note: "CLIPは画像と説明文の意味的一致を比較します。スコアは確率・実際の撮影地点・測位誤差ではありません。海外ランドマークまたは一般物体ラベルが国内候補より上位の場合は国内候補を断定せず、曖昧として確認してください。イラストは画風差も残るため上位候補を必ず確認してください。"
   };
 }
 
