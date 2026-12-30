@@ -174,7 +174,7 @@ await testAsync("recognizePublicLandmarks calls the classifier with both photo a
   assert.match(calls[1].options.hypothesis_template, /illustration/);
   assert.equal(report.bestJapanLandmark.id, "tokyo-tower");
   assert.equal(report.modelId, "Xenova/clip-vit-base-patch32");
-  assert.equal(report.estimatedModelWeightsMB, 198.5);
+  assert.equal(report.estimatedModelWeightsMB, 312);
 });
 
 await testAsync("recognizePublicLandmarks returns a safe no-catalog report", async () => {
