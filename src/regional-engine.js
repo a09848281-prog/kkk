@@ -751,7 +751,7 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
       complete: false,
       limited: !areaQuerySucceeded || features.truncated || elements.length === 0,
       queriedSeedCount: group.seeds.length,
-      seedCoordinates: group.seeds.map((item) => ({ lat: item.lat, lon: item.lon, name: item.name })),
+      seedCoordinates: group.seeds.map((item) => ({ id: item.id, lat: item.lat, lon: item.lon, name: item.name })),
       features
     };
     report.regions.push(region);
@@ -897,6 +897,13 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
   const intersections = report.regions.flatMap((region) => region.features?.intersections || []);
   const seenPhotoIds = new Set();
   const links = [];
+  const strongMatches = [];
+  const regionByIntersection = new Map();
+  for (const region of report.regions) {
+    for (const intersection of region.features?.intersections || []) {
+      regionByIntersection.set(intersection.id, region.displayName || region.municipality || "候補地域");
+    }
+  }
   const limit = clamp(maxDistanceMeters, 50, 1500, REGIONAL_LIMITS.referenceLinkDistanceMeters);
   for (const photo of Array.isArray(photos) ? photos : []) {
     // KartaView rank results expose latitude/longitude, not lat/lon.
@@ -919,12 +926,34 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
       thumbUrl: String(photo.thumbUrl || ""),
       distanceMeters: Math.round(closest.distanceMeters),
       visualMatches: Number.isFinite(photo.visualMatches) ? photo.visualMatches : null,
+      visualSimilarity: Number.isFinite(photo.visualSimilarity) ? photo.visualSimilarity : null,
+      geoclipImageSimilarity: Number.isFinite(photo.geoclipImageSimilarity) ? photo.geoclipImageSimilarity : null,
       dinoImageSimilarity: Number.isFinite(photo.dinoImageSimilarity) ? photo.dinoImageSimilarity : null,
       dinoPatch: photo.dinoPatch || null,
       geometricConsistency: Number.isFinite(photo.visualGeometricConsistency) ? photo.visualGeometricConsistency : null,
       intersectionId: closest.intersection.id,
+      intersectionLat: closest.intersection.lat,
+      intersectionLon: closest.intersection.lon,
+      photoLat: photoPoint.lat,
+      photoLon: photoPoint.lon,
+      regionName: regionByIntersection.get(closest.intersection.id) || "候補地域",
       source: "KartaView"
     };
+    const geoConsistent = Number(evidence.geoclipImageSimilarity) >= 0.84;
+    const orbConsistent = Number(evidence.visualMatches) >= 4
+      && Number(evidence.geometricConsistency) >= 0.45;
+    const patch = evidence.dinoPatch || {};
+    const dinoConsistent = Number(evidence.dinoImageSimilarity) >= 0.78
+      && Number(patch.inliers) >= 8
+      && Number(patch.coverage) >= 0.2
+      && Number(patch.geometricConsistency) >= 0.45;
+    evidence.strongVisualMatch = geoConsistent && (orbConsistent || dinoConsistent);
+    if (evidence.strongVisualMatch) {
+      strongMatches.push({
+        ...evidence,
+        matchMethods: [orbConsistent ? "FAST/BRIEF幾何照合" : "", dinoConsistent ? "DINOv2パッチ照合" : ""].filter(Boolean)
+      });
+    }
     closest.intersection.streetReferences ||= [];
     closest.intersection.streetReferences.push(evidence);
     links.push(evidence);
@@ -940,6 +969,12 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
     }
   }
   report.streetReferences = links;
+  report.strongReferenceMatches = strongMatches.sort((a, b) =>
+    Number(b.dinoPatch?.inliers || 0) - Number(a.dinoPatch?.inliers || 0)
+    || Number(b.visualMatches || 0) - Number(a.visualMatches || 0)
+    || Number(b.geoclipImageSimilarity || 0) - Number(a.geoclipImageSimilarity || 0)
+  ).slice(0, 20);
   report.summary.streetReferences = links.length;
+  report.summary.strongReferenceMatches = report.strongReferenceMatches.length;
   return report;
 }
