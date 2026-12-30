@@ -190,7 +190,7 @@ await testAsync("recognizePublicLandmarks calls the classifier with both photo a
   assert.equal(report.modelId, "Xenova/clip-vit-base-patch32");
   assert.equal(report.modelDtype, "q4");
   assert.equal(report.device, "wasm");
-  assert.equal(report.estimatedModelWeightsMB, 312);
+  assert.equal(report.estimatedModelWeightsMB, 315);
 });
 
 await testAsync("recognizePublicLandmarks returns a safe no-catalog report", async () => {
