@@ -299,7 +299,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
 }
 
 export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
-export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 198.5;
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312;
 
 export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
   if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
@@ -314,7 +314,7 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
     const classifier = await retryOperation(() => withTimeout(
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
         device: "wasm",
-        dtype: "q4f16",
+        dtype: "q4",
         progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4f16.onnx")
       }),
       900000,
