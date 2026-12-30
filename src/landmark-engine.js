@@ -1172,6 +1172,7 @@ async function getOrComputeCoordinateEmbeddings(models, coordinates, phase) {
   const embeddings = await readCoordinateEmbeddingBatch(db, coordinates);
   const missing = coordinates.filter((point) => !embeddings.has(coordinateEmbeddingKey(point)));
   let computedCount = 0;
+  let persistedCount = 0;
 
   if (missing.length) {
     const flat = new Float32Array(missing.length * 2);
@@ -1201,34 +1202,40 @@ async function getOrComputeCoordinateEmbeddings(models, coordinates, phase) {
       records.push({ key, embedding: vector });
     }
     // Quota/private-mode failures only disable the optimization; scoring remains valid.
-    await writeCoordinateEmbeddingBatch(db, records);
+    const persisted = await writeCoordinateEmbeddingBatch(db, records);
     computedCount = missing.length;
+    persistedCount = persisted ? records.length : 0;
   }
 
   return {
     embeddings,
     cacheHits: coordinates.length - computedCount,
-    computedCount
+    computedCount,
+    persistedCount
   };
 }
 
 async function precomputeCoordinateEmbeddings(models, coordinates, onProgress = () => {}) {
   const batchSize = getCoordinateBatchSize();
-  let cached = 0, computed = 0;
+  let cached = 0, computed = 0, persisted = 0;
   for (let start = 0; start < coordinates.length; start += batchSize) {
     const chunk = coordinates.slice(start, Math.min(start + batchSize, coordinates.length));
     const result = await getOrComputeCoordinateEmbeddings(models, chunk, "初回事前計算");
     cached += result.cacheHits;
     computed += result.computedCount;
+    persisted += result.persistedCount;
+    if (result.computedCount > 0 && result.persistedCount !== result.computedCount) {
+      throw new Error("端末のIndexedDBへ座標特徴を保存できませんでした。空き容量・プライベートブラウズ設定を確認してください。");
+    }
     const completed = Math.min(start + chunk.length, coordinates.length);
     progress(onProgress, "coordinate-cache",
       "日本全国GPS候補の座標特徴を保存中… " + completed.toLocaleString()
         + " / " + coordinates.length.toLocaleString(),
       { index: completed, count: coordinates.length, progress: 35 + completed / Math.max(1, coordinates.length) * 15,
-        cached, computed });
+        cached, computed, persisted });
     await delay(0);
   }
-  return { total: coordinates.length, cached, computed };
+  return { total: coordinates.length, cached, computed, persisted };
 }
 
 async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan) {
