@@ -19,7 +19,7 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.15.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.16.0</span></div>
   </header>
 
   <main class="layout">
@@ -109,6 +109,18 @@
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
       <p class="disclaimer">GeoCLIPの順位とStreetCLIPの都道府県スコアは候補の相対評価であり、成功確率ではありません。StreetCLIPの県予測だけでGeoCLIP候補を削除せず、追加探索に利用します。300 mの探索間隔は測位精度を意味しません。推定座標は撮影GPSを保証しません。</p>
+    </section>
+
+    <section class="panel landmark-recognition-panel" id="landmarkRecognitionPanel">
+      <div class="panel-heading">
+        <div><span class="step">03+</span><h2>ランドマーク独立認識（イラスト対応）</h2></div>
+        <span class="pill" id="landmarkRecognitionStatus">位置推定後に実行</span>
+      </div>
+      <p class="evidence-intro">GeoCLIPのGPS順位とは別に、CLIP画像・文章モデルで画像そのものを東京タワー、スカイツリー、各地のテレビ塔、城・寺社などの説明文と比較します。「写真」と「イラスト／描画」の2通りで判定し、画風の違いによる取りこぼしを減らします。</p>
+      <div class="model-size"><strong>追加モデル：約198.5 MB（初回のみ）</strong><small>CLIP ViT-B/32 Q4F16。GeoCLIP・DINOv2と合わせたモデル重みの概算は約405 MBです。端末内WASMで推論し、画像そのものを外部へ送信しません。</small></div>
+      <div id="landmarkRecognitionSummary" class="landmark-recognition-summary">位置推定後に独立したランドマーク認識を実行します。</div>
+      <div id="landmarkRecognitionResults" class="landmark-recognition-results"></div>
+      <p class="disclaimer">CLIPスコアは候補ラベル間の相対的な意味一致であり、成功確率・GPS精度ではありません。表示する座標はランドマーク自体の基準位置で、撮影者の位置を示すものではありません。似た塔や城があるため、地図・候補画像を必ず確認してください。</p>
     </section>
 
     <section class="panel scene-evidence-panel" id="sceneEvidencePanel">
