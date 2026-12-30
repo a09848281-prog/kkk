@@ -443,8 +443,8 @@ export function matchBinaryDescriptors(query, reference) {
     }
   }
 
-  const queryPoints = Array.isArray(query?.keypoints) ? query.keypoints : [];
-  const referencePoints = Array.isArray(reference?.keypoints) ? reference.keypoints : [];
+  const queryPoints = Array.isArray(query?.keypointPositions) ? query.keypointPositions : [];
+  const referencePoints = Array.isArray(reference?.keypointPositions) ? reference.keypointPositions : [];
   let geometricInliers = pairs.length;
   let geometricConsistency = null;
   if (queryPoints.length >= rowsA && referencePoints.length >= rowsB && pairs.length >= 3) {
