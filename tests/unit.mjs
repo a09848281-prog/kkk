@@ -311,14 +311,20 @@ check("Evidence fusion promotes a candidate with a geotagged visual match", () =
   assert.equal(ranked[0].geoClipOriginalRank, 2);
   assert.equal(ranked[0].evidence.geotaggedVisualMatches, 1);
 });
-check("KartaView evidence requires both local descriptors and GeoCLIP image agreement", () => {
+check("KartaView evidence requires ORB, GeoCLIP and DINOv2 image agreement", () => {
   const candidates = [
     { id: "street-a", lat: 35.0, lon: 139.0, geoRank: 1 },
     { id: "street-b", lat: 35.1, lon: 139.1, geoRank: 2 }
   ];
-  const noSemanticAgreement = fuseLocationEvidence(candidates, {
-    streetView: [{ candidateId: "street-b", visualMatches: 20, geoclipImageSimilarity: 0.72 }]
+  const noGeoAgreement = fuseLocationEvidence(candidates, {
+    streetView: [{ candidateId: "street-b", visualMatches: 20, geoclipImageSimilarity: 0.72, dinoImageSimilarity: 0.92 }]
   });
+  assert.equal(noGeoAgreement[0].id, "street-a");
+  const noDinoAgreement = fuseLocationEvidence(candidates, {
+    streetView: [{ candidateId: "street-b", visualMatches: 20, geoclipImageSimilarity: 0.91, dinoImageSimilarity: 0.70 }]
+  });
+  assert.equal(noDinoAgreement[0].id, "street-a");
+  const noSemanticAgreement = noDinoAgreement;
   assert.equal(noSemanticAgreement[0].id, "street-a");
   const ranked = fuseLocationEvidence(candidates, {
     streetView: [{ candidateId: "street-b", visualMatches: 8, geoclipImageSimilarity: 0.91, dinoImageSimilarity: 0.88 }]
