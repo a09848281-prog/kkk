@@ -115,7 +115,7 @@ export function normalizeMunicipality(payload, seed = {}) {
   const address = payload?.address && typeof payload.address === "object" ? payload.address : {};
   const prefecture = preferredAddressPart(address, ["state", "province", "prefecture", "region"]);
   const locality = preferredAddressPart(address, [
-    "city_district", "borough", "suburb", "municipality", "town", "village", "city", "county"
+    "city_district", "borough", "municipality", "city", "town", "village", "county", "suburb"
   ]);
   const ward = preferredAddressPart(address, ["city_district", "borough", "suburb"]);
   const place = preferredAddressPart(address, ["town", "village", "city", "municipality", "county"]);
