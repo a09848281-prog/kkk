@@ -3,6 +3,7 @@ import { normalizeImageFile } from "./image-normalizer.js?v=0.14.0";
 import { parsePhotoMetadata } from "./metadata.js?v=0.14.0";
 import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.14.0";
 import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.14.0";
+import { investigateJapanRegions, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.15.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -22,6 +23,7 @@ const state = {
   gpsMarkerLayer: null,
   candidateMarkers: new Map(),
   sceneEvidence: null,
+  regionalEvidence: null,
   predictionRunning: false,
   modelLoading: false
 };
@@ -391,6 +393,13 @@ function resetSceneEvidence() {
   if (street) street.replaceChildren();
   const terrain = $("terrainEvidence");
   if (terrain) terrain.replaceChildren();
+  const regionalStatus = $("regionalStatus");
+  if (regionalStatus) regionalStatus.textContent = "位置候補の市区町村を判定後、道路・交差点・公共施設を調査します。";
+  for (const id of ["regionalSummary", "regionalIntersections", "regionalBuildings", "regionalReferences"]) {
+    const node = $(id);
+    if (node) node.replaceChildren();
+  }
+  state.regionalEvidence = null;
 }
 
 function renderSceneEvidence(evidence) {
@@ -606,6 +615,142 @@ function renderSceneEvidence(evidence) {
   }
 }
 
+function renderRegionalInvestigation(report) {
+  const status = $("regionalStatus");
+  const summary = $("regionalSummary");
+  const intersectionsNode = $("regionalIntersections");
+  const buildingsNode = $("regionalBuildings");
+  const referencesNode = $("regionalReferences");
+  if (!status || !summary || !intersectionsNode || !buildingsNode || !referencesNode) return;
+
+  summary.replaceChildren();
+  intersectionsNode.replaceChildren();
+  buildingsNode.replaceChildren();
+  referencesNode.replaceChildren();
+
+  if (!report || !Array.isArray(report.regions) || !report.regions.length) {
+    status.textContent = report?.warnings?.[0] || "市区町村データを取得できませんでした。";
+    summary.textContent = "市区町村の追加調査結果はありません。GeoCLIPの候補は保持されています。";
+    return;
+  }
+
+  const totals = report.summary || {};
+  status.textContent = report.status === "complete"
+    ? "地域データ取得完了（網羅性は保証されません）"
+    : "一部データのみ取得・候補範囲に制限あり";
+  const summaryText = document.createElement("p");
+  summaryText.textContent = [
+    "市区町村候補 " + (totals.municipalities || report.regions.length) + "件",
+    "道路 " + (totals.roads || 0) + "件",
+    "交差点 " + (totals.intersections || 0) + "件",
+    "建物形状データ " + (totals.buildings || 0) + "件",
+    "公共施設等 " + (totals.pois || 0) + "件"
+  ].join(" · ");
+  summary.append(summaryText);
+
+  for (const region of report.regions) {
+    const regionCard = document.createElement("article");
+    regionCard.className = "regional-region";
+    const heading = document.createElement("b");
+    heading.textContent = region.displayName || [region.prefecture, region.municipality].filter(Boolean).join(" ");
+    const detail = document.createElement("small");
+    detail.textContent = region.coverage + " · 参照元: " + region.source
+      + " · 候補地点 " + (region.queriedSeedCount || 1) + "点"
+      + (region.areaQuerySucceeded ? " · 行政区域境界検索" : " · 周辺範囲検索")
+      + (region.features?.truncated ? " · 取得上限到達" : "");
+    regionCard.append(heading, detail);
+    summary.append(regionCard);
+  }
+
+  const intersections = report.regions.flatMap((region) =>
+    (region.features?.intersections || []).map((item) => ({ ...item, regionName: region.displayName }))
+  ).slice(0, 40);
+  if (!intersections.length) {
+    intersectionsNode.textContent = "取得範囲内にOSM交差点候補がありません。OSM未登録・取得範囲外の可能性があります。";
+  } else {
+    for (const item of intersections) {
+      const card = document.createElement("article");
+      card.className = "regional-item";
+      const title = document.createElement("b");
+      title.textContent = (item.regionName || "候補地域") + " · " + item.roadCount + "方向の道路接続";
+      const detail = document.createElement("small");
+      detail.textContent = [
+        item.roadNames?.length ? "道路名: " + item.roadNames.join(" / ") : "道路名なし",
+        item.trafficSignal ? "信号あり" : "",
+        item.crossing ? "横断・歩行者交差点タグあり" : "",
+        item.stopControl ? "一時停止等タグあり" : "",
+        "座標 " + item.lat.toFixed(5) + ", " + item.lon.toFixed(5)
+      ].filter(Boolean).join(" · ");
+      card.append(title, detail);
+      const link = document.createElement("a");
+      link.href = "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(item.lat)
+        + "&mlon=" + encodeURIComponent(item.lon) + "#map=19/" + item.lat + "/" + item.lon;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "OpenStreetMapで公開道路地点を確認";
+      card.append(link);
+      if (item.streetReferences?.length) {
+        const refs = document.createElement("small");
+        refs.textContent = "近傍の道路参照画像: " + item.streetReferences.length + "件";
+        card.append(refs);
+      }
+      intersectionsNode.append(card);
+    }
+  }
+
+  const buildingRows = report.regions.map((region) => {
+    const buildings = region.features?.buildings || [];
+    const types = new Map();
+    for (const item of buildings) types.set(item.building, (types.get(item.building) || 0) + 1);
+    return { region, buildings, types };
+  });
+  for (const row of buildingRows) {
+    const card = document.createElement("article");
+    card.className = "regional-item";
+    const title = document.createElement("b");
+    title.textContent = (row.region.displayName || "候補地域") + " · 建物形状の集計";
+    const detail = document.createElement("small");
+    detail.textContent = "建物タグ " + row.buildings.length + "件"
+      + (row.types.size ? " · 分類 " + [...row.types.entries()].slice(0, 8).map(([type, count]) => type + " " + count).join(" / ") : "")
+      + " · 建物の色はOSMにタグがある場合のみ確認可能";
+    card.append(title, detail);
+    buildingsNode.append(card);
+  }
+  const privacyNote = document.createElement("p");
+  privacyNote.className = "regional-note";
+  privacyNote.textContent = "住宅一軒ごとの住所・所有者・個人宅候補は表示しません。建物データは地域の建物密度・形状傾向の集計に使います。OSM未登録の建物や色は検出できません。";
+  buildingsNode.append(privacyNote);
+
+  const refs = report.streetReferences || [];
+  if (!refs.length) {
+    referencesNode.textContent = "取得した交差点候補に近接する公開道路参照画像はありません。撮影画像がある地域でも、提供範囲・撮影方向・CORS制限により一致画像が得られない場合があります。";
+  } else {
+    for (const item of refs.slice(0, 30)) {
+      const card = document.createElement("article");
+      card.className = "regional-reference";
+      const link = document.createElement("a");
+      link.href = item.pageUrl || item.imageUrl || "#";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "KartaView参照画像を確認";
+      const detail = document.createElement("small");
+      detail.textContent = "交差点まで " + item.distanceMeters + "m"
+        + (Number.isFinite(item.visualMatches) ? " · FAST/BRIEF一致 " + item.visualMatches : "")
+        + (Number.isFinite(item.dinoImageSimilarity) ? " · DINOv2 " + item.dinoImageSimilarity.toFixed(3) : "")
+        + " · 類似度は位置確率ではありません";
+      card.append(link, detail);
+      referencesNode.append(card);
+    }
+  }
+
+  if (report.warnings?.length) {
+    const warning = document.createElement("p");
+    warning.className = "regional-note";
+    warning.textContent = [...new Set(report.warnings)].join(" ");
+    summary.append(warning);
+  }
+}
+
 function renderCandidates(results) {
   candidateResults.replaceChildren();
   candidateResults.className = "candidate-list";
@@ -694,7 +839,9 @@ async function compareLandmarks() {
     return;
   }
 
-  const useStreetClip = $("streetClipToggle")?.checked === true;
+  // StreetCLIP is intentionally disabled in the commercial-safe workflow
+  // because its distributed model is CC BY-NC 4.0.
+  const useStreetClip = false;
   state.streetClipUsed = false;
   state.predictionRunning = true;
   setBusy(compareButton, true, "準備しています…");
@@ -788,6 +935,29 @@ async function compareLandmarks() {
 
     state.sceneEvidence = evidence;
     renderSceneEvidence(evidence);
+
+    // Search municipal OSM features after the initial independent AI candidates
+    // are available. Errors here must never discard the primary GeoCLIP ranking.
+    try {
+      setProgress(92, "⑥ 市区町村・交差点・道路・公共施設を追加調査中…",
+        "上位3つの地理候補を逆ジオコードし、行政区域または候補周辺を検索します。");
+      await yieldToBrowser();
+      let regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 3), (info) => {
+        if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
+          setProgress(93, info.message || "市区町村データを照合中…");
+        }
+      }, { maxSeeds: 3, fallbackRadiusMeters: 1800 });
+      regionalReport = attachRegionalStreetEvidence(regionalReport, evidence.streetView || []);
+      state.regionalEvidence = regionalReport;
+      renderRegionalInvestigation(regionalReport);
+    } catch (regionalError) {
+      const message = regionalError?.message || String(regionalError);
+      state.regionalEvidence = { status: "error", regions: [], summary: {}, warnings: [message] };
+      renderRegionalInvestigation(state.regionalEvidence);
+      evidence.warnings ||= [];
+      evidence.warnings.push("市区町村の追加調査: " + message);
+    }
+
     const fusedResults = fuseLocationEvidence(results, evidence);
     renderCandidates(fusedResults);
     updateMap(fusedResults);
