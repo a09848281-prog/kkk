@@ -8,7 +8,7 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.13.0">
+  <link rel="stylesheet" href="./styles.css?v=0.14.0">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin="" onerror="this.onerror=null;this.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';"></script>
   <script type="module" src="./src/app.js?v=0.13.0"></script>
@@ -26,7 +26,7 @@
     <section class="intro">
       <div class="eyebrow">CLIENT-SIDE VISUAL RESEARCH</div>
       <h1>写真の特徴を、<span>ブラウザ内で解析。</span></h1>
-      <p>GeoCLIPを使い、日本の陸地内だけで全国粗探索・地域再探索・詳細再探索を行います。OCR・公開画像・地図データでも候補を追加検証します。</p>
+      <p>GeoCLIPで日本の陸地内を全国・地域・詳細の順に探索し、DINOv2局所パッチ、公開画像、OCR、道路・建物、国土地理院DEMで候補を多面的に確認します。</p>
       <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 写真本体は外部送信しません。OCR検索語をWikimedia Commonsへ、上位候補座標をOpenStreetMapとKartaViewへ照会します。</span></div>
     </section>
 
@@ -95,10 +95,10 @@
     <section class="panel ai-panel">
       <div class="panel-heading">
         <div><span class="step">03</span><h2>AI視覚特徴の比較</h2></div>
-        <span class="subtle">GeoCLIP · ONNX Q4 · WASM · ORB · OCR · Japan-only</span>
+        <span class="subtle">GeoCLIP · DINOv2 Patch · FAST/BRIEF · OCR · DEM · Japan-only</span>
       </div>
       <div class="ai-description">
-        <div><b>GeoCLIP 日本国内GPS推定</b><p>GeoCLIPは写真特徴とGPS座標を照合します。日本の陸地境界内に絞り、全国→地域→詳細の3段階で候補地点を増やして再評価します。</p></div>
+        <div><b>GeoCLIP＋DINOv2 多段階照合</b><p>GeoCLIPで日本国内のGPS候補を全国→地域→詳細の3段階で探索。公開道路画像・公開参照画像にはDINOv2の全体特徴と局所パッチの相互対応、FAST/BRIEFの幾何整合性を追加します。</p></div>
         <div class="model-size"><strong>GeoCLIP 約190 MB ＋ StreetCLIP 約298 MB</strong><small>StreetCLIP選択時のモデル重み合計は約488 MBです。容量を抑えるためStreetCLIP使用時はDINOv2を停止し、GeoCLIP＋ORBで公開道路画像を照合します。</small></div>
       </div>
       <label class="model-option" for="streetClipToggle">
@@ -122,7 +122,7 @@
         <div><span class="step">04</span><h2>追加の場所照合（OCR / 画像 / OSINT）</h2></div>
         <span class="pill" id="sceneEvidenceStatus">位置推定後に自動実行</span>
       </div>
-      <p class="evidence-intro">日本国内のAI候補に対してOCRは画像の輪郭を事前検査し、元画像とコントラスト補正版の両方で一致し、信頼度75/100以上の文字だけを検索に使います。Wikimedia Commons、KartaView道路画像（ORB相互一致＋GeoCLIP＋DINOv2画像埋め込み）、OpenStreetMapの道路・建物・水辺・地形を追加照合します。元画像は送信しません。OCR検索語と候補座標は、それぞれ公開検索APIへ送信されます。</p>
+      <p class="evidence-intro">日本国内のAI候補をOCR・Wikimedia Commons・KartaView・OpenStreetMapで照合します。公開画像ではFAST/BRIEFの相互一致と位置整合性、DINOv2の全体特徴と局所パッチ整合を確認。上位3候補は国土地理院DEMの中心標高と周辺4方向の起伏も取得します。元画像は送信しません。OCR検索語と候補座標は公開APIへ送信されます。</p>
       <div class="evidence-grid">
         <article class="evidence-box">
           <b>① OCRで読み取った文字</b>
@@ -140,8 +140,12 @@
           <b>④ 公開ストリートレベル画像（KartaView）</b>
           <div id="streetViewMatches" class="reference-list">上位候補周辺の公開道路画像を検索します。</div>
         </article>
+        <article class="evidence-box">
+          <b>⑤ 標高・地形プロファイル（国土地理院DEM）</b>
+          <div id="terrainEvidence" class="map-evidence-list">上位候補の中心・北・東・南・西の標高を確認します。</div>
+        </article>
       </div>
-      <p class="disclaimer">KartaViewは投稿者が公開した道路画像の範囲だけを検索し、Google Street View全域を網羅するものではありません。道路画像がない場所では結果が空になります。Commons検索は公開画像の一部を対象とし、インターネット全体の逆画像検索ではありません。FAST+BRIEFの一致数は参考値です。OSMの建物・道路などは地図の登録状況に依存し、画像そのものとの一致を保証しません。</p>
+      <p class="disclaimer">KartaViewは公開道路画像の登録範囲に限られます。Commons検索は公開画像の一部だけを対象とします。DINOv2パッチ対応・FAST/BRIEF幾何整合性は画像間の補助指標で、撮影位置の証明ではありません。DEM標高は候補周辺の地形確認用であり、画像と自動照合した結果ではありません。各スコアは確率・測位誤差ではありません。</p>
     </section>
 
     <section class="panel map-panel">
