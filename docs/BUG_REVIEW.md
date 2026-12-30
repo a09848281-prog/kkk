@@ -30,7 +30,9 @@ Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional in
 | 24 | Only the first three GeoCLIP results entered regional corroboration | A high first-ranked prefecture could crowd out distant alternatives | Fixed; top ten candidates enter diversity selection, up to five separated seeds retained |
 | 25 | Intersection reference imagery was initially only linked from the already-fetched top-candidate set | Many enumerated intersections had no direct nearby-image lookup | Improved; separate rate-limited search for up to 20 selected intersections, then visual reranking |
 
-| 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.15.0 cache keys applied to app shell and changed modules |
+| 26 | HTML app entry, stylesheet and a changed OSINT module retained v0.14.0 query-string cache keys | A browser could continue loading cached v0.14.0 app code/CSS/OSINT logic instead of the new regional UI | Fixed in v0.15.1; exact app, stylesheet and changed module URLs now use v0.15.1 and are asserted by CI |
+| 27 | A global no-referrer policy suppressed the Referer on public Nominatim requests | The request could fail the public endpoint's app-identification requirement | Fixed in v0.15.1; the Nominatim fetch explicitly sends only the site origin as Referer |
+| 28 | A static audit searched for the substring v0.14.0 but did not detect the actual ?v=0.14.0 query keys | The cache regression passed an ineffective audit assertion | Fixed; CI now checks exact stylesheet, app-entry and changed-module URL patterns |
 
 ## Validation map
 
