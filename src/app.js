@@ -974,13 +974,13 @@ async function compareLandmarks() {
     // are available. Errors here must never discard the primary GeoCLIP ranking.
     try {
       setProgress(92, "⑥ 市区町村・交差点・道路・公共施設を追加調査中…",
-        "上位3つの地理候補を逆ジオコードし、行政区域または候補周辺を検索します。");
+        "GeoCLIP上位10候補から離れた最大5地点を選び、別地域も再検証します。");
       await yieldToBrowser();
-      let regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 3), (info) => {
+      let regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 10), (info) => {
         if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
           setProgress(93, info.message || "市区町村データを照合中…");
         }
-      }, { maxSeeds: 3, fallbackRadiusMeters: 1800 });
+      }, { maxSeeds: 5, separationMeters: 5000, fallbackRadiusMeters: 1800 });
       const municipalPhotos = await searchMunicipalStreetImages(
         state.analysis.canvas,
         regionalReport,
