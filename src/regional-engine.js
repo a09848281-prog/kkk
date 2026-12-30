@@ -1,9 +1,9 @@
-import { fetchJsonWithRetry } from "./network.js?v=0.15.1";
-import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.15.1";
+import { fetchJsonWithRetry } from "./network.js?v=0.16.0";
+import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.16.0";
 
-export const REGIONAL_ENGINE_VERSION = "0.15.1";
+export const REGIONAL_ENGINE_VERSION = "0.15.0";
 export const REGIONAL_LIMITS = Object.freeze({
-  maxSeeds: 3,
+  maxSeeds: 5,
   maxElements: 5000,
   maxIntersections: 500,
   maxBuildings: 500,
@@ -171,9 +171,6 @@ async function reverseGeocode(seed, onProgress) {
       method: "GET",
       mode: "cors",
       headers: { Accept: "application/json" },
-      // Nominatim's public endpoint requires an identifying Referer or User-Agent.
-      // Send only this application's origin; do not forward the full page URL.
-      referrerPolicy: "origin",
       cache: "no-cache"
     }, {
       attempts: 2,
