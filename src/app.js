@@ -231,12 +231,16 @@ function renderMetadata(metadata) {
 
 async function ensureMetadataParsed() {
   if (state.metadata || !state.file) return state.metadata;
+  const token = state.selectionToken;
+  const selectedFile = state.file;
   try {
-    const metadata = await parsePhotoMetadata(state.file);
+    const metadata = await parsePhotoMetadata(selectedFile);
+    if (token !== state.selectionToken) return null;
     renderMetadata(metadata);
     setMetric("exifMetric", metadata.exifPresent ? metadata.tagCount + " 項目" : "なし");
     setMetric("gpsMetric", metadata.gpsPresent ? "あり（座標非表示）" : "なし");
   } catch (error) {
+    if (token !== state.selectionToken) return null;
     renderMetadata({ parseError: error?.message || String(error) });
     setMetric("exifMetric", "解析エラー");
     setMetric("gpsMetric", "未確認");
@@ -246,15 +250,19 @@ async function ensureMetadataParsed() {
 
 async function runImageAnalysis() {
   if (!state.file || !state.imageFile) return;
+  const token = state.selectionToken;
+  const selectedFile = state.file;
+  const selectedImage = state.imageFile;
   setBusy(analyzeButton, true, "解析中…");
   $("analysisState").textContent = "解析中";
   $("metadataState").textContent = "画像とメタデータを端末内で解析しています…";
 
   try {
     const [imageResult, metadataResult] = await Promise.all([
-      analyzeImageFile(state.imageFile).then((value) => ({ value })).catch((error) => ({ error })),
-      parsePhotoMetadata(state.file).then((value) => ({ value })).catch((error) => ({ error }))
+      analyzeImageFile(selectedImage).then((value) => ({ value })).catch((error) => ({ error })),
+      parsePhotoMetadata(selectedFile).then((value) => ({ value })).catch((error) => ({ error }))
     ]);
+    if (token !== state.selectionToken) return;
 
     const metadata = metadataResult.value || {
       parseError: metadataResult.error?.message || "メタデータ解析に失敗しました。"
@@ -282,22 +290,28 @@ async function runImageAnalysis() {
     if (imageResult.value) toast("画像とメタデータのローカル解析が完了しました。");
     else toast("メタデータ解析は完了しました。画像の画素解析はこの形式に未対応です。");
   } catch (error) {
+    if (token !== state.selectionToken) return;
     $("analysisState").textContent = "エラー";
     $("metadataState").textContent = "解析エラー: " + (error.message || "不明なエラー");
     toast(error.message || "画像解析に失敗しました。");
   } finally {
-    setBusy(analyzeButton, false);
+    if (token === state.selectionToken) setBusy(analyzeButton, false);
   }
 }
 
 async function runOrb() {
   if (!state.file || !state.imageFile) return;
+  const token = state.selectionToken;
+  const selectedImage = state.imageFile;
   setBusy(orbButton, true, "OpenCV取得中…");
   setMetric("opencvStatus", "OpenCV / WASM取得中");
   setProgress(2, "OpenCV.jsのWASMエンジンを読み込んでいます…");
   try {
-    if (!state.analysis) state.analysis = await analyzeImageFile(state.imageFile);
-    const result = await runOrbDetection(state.analysis.canvas, (message) => {
+    let analysis = state.analysis;
+    if (!analysis) analysis = await analyzeImageFile(selectedImage);
+    if (token !== state.selectionToken) return;
+    state.analysis = analysis;
+    const result = await runOrbDetection(analysis.canvas, (message) => {
       if (message.startsWith("OpenCV")) setProgress(8, message);
       else if (message.includes("初期化完了")) setProgress(55, message);
       else if (message.includes("変換中")) setProgress(68, message);
@@ -318,12 +332,13 @@ async function runOrb() {
     }
     window.setTimeout(clearProgress, 5000);
   } catch (error) {
+    if (token !== state.selectionToken) return;
     setMetric("opencvStatus", "解析エラー");
     setProgress(0, "ORB解析に失敗しました。画素変換と代替エンジンの詳細:");
     progressBytes.textContent = error.message || String(error);
     toast(error.message || "OpenCV解析に失敗しました。");
   } finally {
-    setBusy(orbButton, false);
+    if (token === state.selectionToken) setBusy(orbButton, false);
   }
 }
 
