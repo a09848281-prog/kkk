@@ -766,7 +766,7 @@ export function selectIntersectionReferenceTargets(regions, limit = 20, separati
   source.sort((a, b) =>
     Number(Boolean(b.trafficSignal)) - Number(Boolean(a.trafficSignal))
     || Number(Boolean(b.crossing)) - Number(Boolean(a.crossing))
-    || (Number(b.roadCount) || 0) - (Number(a.roadCount) || 0)
+    || (Number(b.roadArms ?? b.roadCount) || 0) - (Number(a.roadArms ?? a.roadCount) || 0)
   );
   const selected = [];
   for (const item of source) {
