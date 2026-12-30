@@ -147,7 +147,7 @@
         <div><span class="step">05</span><h2>市区町村・地域特徴の追加調査</h2></div>
         <span class="pill" id="regionalStatus">位置推定後に調査</span>
       </div>
-      <p class="evidence-intro">GeoCLIP上位候補を市区町村へ逆ジオコードし、OpenStreetMapの行政区域データまたは候補周辺の限定範囲から、道路・交差点・建物形状の集計・公共施設を調査します。既存のKartaView画像比較を交差点候補に関連付けます。これは取得可能な公開データの範囲内での候補調査であり、市区町村内の全件・現地の全建物を保証する総当たりではありません。</p>
+      <p class="evidence-intro">GeoCLIP上位候補を市区町村へ逆ジオコードし、OpenStreetMapの行政区域データまたは候補周辺の限定範囲から、道路・交差点・建物形状の集計・公共施設を調査します。最大20の交差点候補周辺で公開画像を検索し、GeoCLIP・DINOv2パッチ・FAST/BRIEF幾何整合性が同時に強い場合は独立した一致候補として表示します。これは取得可能な公開データの範囲内での候補調査であり、市区町村内の全件・現地の全建物を保証する総当たりではありません。</p>
       <div id="regionalSummary" class="regional-summary">位置推定後に市区町村別の追加調査結果を表示します。</div>
       <div class="regional-grid">
         <article class="evidence-box">
@@ -162,13 +162,17 @@
           <b>③ 交差点付近の参照画像</b>
           <div id="regionalReferences" class="regional-list">未調査</div>
         </article>
+        <article class="evidence-box">
+          <b>④ 強い視覚一致が確認された公開地点</b>
+          <div id="regionalStrongMatches" class="regional-list">未調査</div>
+        </article>
       </div>
       <p class="disclaimer">建物の色・高さなどのタグは登録されている場合のみ取得できます。住宅一軒ごとの住所・所有者・個人宅候補は表示しません。OSMの登録状況、行政境界、取得上限、参照画像の撮影範囲により、データに欠落があります。スコアは正解確率や10〜30mの測位保証ではありません。</p>
     </section>
 
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">05</span><h2>日本国内GPS候補マップ</h2></div>
+        <div><span class="step">06</span><h2>日本国内GPS候補マップ</h2></div>
         <span class="subtle">日本国内の陸地GPS候補</span>
       </div>
       <div id="map" role="application" aria-label="GeoCLIPが推定した日本国内GPS候補地図"></div>
