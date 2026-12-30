@@ -1,6 +1,6 @@
-# v0.15.0 bug review — NOVA GEO INTELLIGENCE
+# v0.15.1 bug review — NOVA GEO INTELLIGENCE
 
-Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional investigation branch. This is a code-level review and regression list, not a claim that every device/network configuration has been tested. Items marked fixed have a code change; items marked test-backed have a corresponding unit/regression assertion where noted.
+Review scope: v0.15.1 browser app, including the v0.15.0 regional investigation and cache/Referer hotfixes. This is a code-level review and regression list, not a claim that every device/network configuration has been tested. Items marked fixed have a code change; items marked test-backed have a corresponding unit/regression assertion where noted.
 
 | # | Finding | Impact | Status / evidence |
 |---:|---|---|---|
