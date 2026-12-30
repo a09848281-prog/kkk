@@ -179,11 +179,12 @@ verify(workflows.includes("node --check src/landmark-recognition.js"), "CI valid
 verify(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel lattice/i.test(item.visualPrompt || "")), "Tokyo Tower has a descriptive visual prompt");
 verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5).length >= 17, "catalog has expanded Japanese landmark anchors");
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
-verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
+verify(ai.includes('dtype: "q4"'), "CLIP model loader selects CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
 verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "landmark recognition reports the integrated Q4 ONNX weight");
 verify(app.includes("predictionToken !== state.selectionToken"), "stale recognition results are ignored after photo changes");
-verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4'), "AI module uses the combined Q4 image and text model size");
+verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4'), "AI module records the integrated Q4 model weight size");
+verify(ai.includes('modelProgress(onProgress, "model_q4.onnx")'), "model progress reports the actual integrated Q4 artifact");
 verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "CLIP report uses the full image+text weight estimate");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
