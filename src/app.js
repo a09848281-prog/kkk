@@ -715,21 +715,32 @@ function renderRegionalInvestigation(report) {
     }
   }
 
-  const buildingRows = report.regions.map((region) => {
-    const buildings = region.features?.buildings || [];
-    const types = new Map();
-    for (const item of buildings) types.set(item.building, (types.get(item.building) || 0) + 1);
-    return { region, buildings, types };
-  });
+  if ((report.summary?.intersections || 0) > intersections.length) {
+    const note = document.createElement("p");
+    note.className = "regional-note";
+    note.textContent = "交差点候補 " + report.summary.intersections
+      + "件を抽出しました。画面には上位 " + intersections.length + "件を表示しています。"
+      + (report.summary.truncated ? " 取得上限に到達した可能性があります。" : "");
+    intersectionsNode.append(note);
+  }
+
+  const buildingRows = report.regions.map((region) => ({
+    region,
+    count: region.features?.counts?.buildings || 0,
+    types: Object.entries(region.features?.buildingTypeCounts || {}),
+    colours: Object.entries(region.features?.buildingColourCounts || {})
+  }));
   for (const row of buildingRows) {
     const card = document.createElement("article");
     card.className = "regional-item";
     const title = document.createElement("b");
     title.textContent = (row.region.displayName || "候補地域") + " · 建物形状の集計";
     const detail = document.createElement("small");
-    detail.textContent = "建物タグ " + row.buildings.length + "件"
-      + (row.types.size ? " · 分類 " + [...row.types.entries()].slice(0, 8).map(([type, count]) => type + " " + count).join(" / ") : "")
-      + " · 建物の色はOSMにタグがある場合のみ確認可能";
+    detail.textContent = "建物タグ " + row.count + "件"
+      + (row.types.length ? " · 分類 " + row.types.slice(0, 8).map(([type, count]) => type + " " + count).join(" / ") : "")
+      + (row.colours.length ? " · 登録色 " + row.colours.slice(0, 6).map(([colour, count]) => colour + " " + count).join(" / ") : "")
+      + " · 色や高さはOSMにタグがある場合のみ確認可能"
+      + (row.region.features?.buildingDetailsTruncated ? " · 詳細一覧は上限で省略" : "");
     card.append(title, detail);
     buildingsNode.append(card);
   }
