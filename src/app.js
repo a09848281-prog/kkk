@@ -1044,8 +1044,8 @@ function renderCandidates(results) {
     const row = document.createElement("article");
     row.className = "candidate";
     row.tabIndex = 0;
-    row.setAttribute("role", "button");
-    row.setAttribute("aria-label", (index + 1) + "位の位置候補を地図で表示");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", (index + 1) + "位の位置候補。カードを選ぶと地図で表示します。");
 
     const preview = document.createElement("div");
     preview.className = "candidate-placeholder";
@@ -1119,6 +1119,7 @@ function renderCandidates(results) {
     row.append(preview, info, score);
     row.addEventListener("click", () => focusCandidate(item));
     row.addEventListener("keydown", (event) => {
+      if (event.target !== row) return;
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         focusCandidate(item);
