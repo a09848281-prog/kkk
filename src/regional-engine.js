@@ -1,0 +1,767 @@
+import { fetchJsonWithRetry } from "./network.js?v=0.15.0";
+
+export const REGIONAL_ENGINE_VERSION = "0.15.0";
+export const REGIONAL_LIMITS = Object.freeze({
+  maxSeeds: 3,
+  maxElements: 5000,
+  maxIntersections: 500,
+  maxBuildings: 500,
+  maxPois: 250,
+  fallbackRadiusMeters: 1800,
+  referenceLinkDistanceMeters: 500
+});
+
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse";
+const OVERPASS_ENDPOINTS = Object.freeze([
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
+]);
+const CACHE_PREFIX = "nova-geo-regional-v1:";
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+let nominatimQueue = Promise.resolve();
+let lastNominatimRequestAt = 0;
+
+function clamp(value, min, max, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
+}
+
+export function isValidJapanSeed(candidate) {
+  const lat = Number(candidate?.lat);
+  const lon = Number(candidate?.lon);
+  return Number.isFinite(lat) && Number.isFinite(lon)
+    && lat >= 20 && lat <= 45.8 && lon >= 122 && lon <= 154.5;
+}
+
+export function haversineMeters(a, b) {
+  if (!isValidJapanSeed(a) || !isValidJapanSeed(b)) return Infinity;
+  const rad = Math.PI / 180;
+  const dLat = (Number(b.lat) - Number(a.lat)) * rad;
+  const dLon = (Number(b.lon) - Number(a.lon)) * rad;
+  const lat1 = Number(a.lat) * rad;
+  const lat2 = Number(b.lat) * rad;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 6371008.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+}
+
+export function normalizeRegionalSeeds(candidates, limit = REGIONAL_LIMITS.maxSeeds, separationMeters = 1800) {
+  if (!Array.isArray(candidates)) return [];
+  const max = Math.round(clamp(limit, 1, 8, REGIONAL_LIMITS.maxSeeds));
+  const separation = clamp(separationMeters, 0, 50000, 1800);
+  const result = [];
+  for (const item of candidates) {
+    if (!isValidJapanSeed(item)) continue;
+    const seed = {
+      id: String(item.id || "seed-" + result.length).slice(0, 120),
+      name: String(item.name || item.region || "日本国内候補").slice(0, 120),
+      region: String(item.region || "").slice(0, 80),
+      lat: Number(item.lat),
+      lon: Number(item.lon),
+      geoRank: Number.isFinite(Number(item.geoRank)) ? Number(item.geoRank) : result.length + 1
+    };
+    if (result.some((existing) => haversineMeters(existing, seed) < separation)) continue;
+    result.push(seed);
+    if (result.length >= max) break;
+  }
+  return result;
+}
+
+function getStorage() {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readCache(key) {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Number.isFinite(parsed.savedAt) || Date.now() - parsed.savedAt > CACHE_TTL_MS) {
+      storage.removeItem(CACHE_PREFIX + key);
+      return null;
+    }
+    return parsed.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key, value) {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(CACHE_PREFIX + key, JSON.stringify({ savedAt: Date.now(), value }));
+  } catch {
+    // Cache quota/private-mode failures must never block geolocation.
+  }
+}
+
+function preferredAddressPart(address, keys) {
+  for (const key of keys) {
+    const value = String(address?.[key] || "").trim();
+    if (value) return value;
+  }
+  return "";
+}
+
+export function normalizeMunicipality(payload, seed = {}) {
+  const address = payload?.address && typeof payload.address === "object" ? payload.address : {};
+  const prefecture = preferredAddressPart(address, ["state", "province", "prefecture", "region"]);
+  const locality = preferredAddressPart(address, [
+    "city_district", "borough", "suburb", "municipality", "town", "village", "city", "county"
+  ]);
+  const ward = preferredAddressPart(address, ["city_district", "borough", "suburb"]);
+  const place = preferredAddressPart(address, ["town", "village", "city", "municipality", "county"]);
+  const osmType = String(payload?.osm_type || "").toLowerCase();
+  const osmId = Number(payload?.osm_id);
+  const addresstype = String(payload?.addresstype || "").toLowerCase();
+  const category = String(payload?.category || payload?.class || "").toLowerCase();
+  const relationId = osmType === "relation" && Number.isSafeInteger(osmId) && osmId > 0
+    && (["city", "town", "village", "municipality", "suburb", "borough", "city_district", "county"].includes(addresstype)
+      || category === "boundary")
+    ? osmId : null;
+  return {
+    prefecture,
+    municipality: locality || String(seed.region || "市区町村不明"),
+    ward,
+    place,
+    displayName: [prefecture, locality].filter(Boolean).join(" "),
+    osmType,
+    osmId: Number.isSafeInteger(osmId) && osmId > 0 ? osmId : null,
+    relationId,
+    addresstype,
+    boundingBox: Array.isArray(payload?.boundingbox) ? payload.boundingbox.map(Number) : null,
+    source: "Nominatim reverse geocoding"
+  };
+}
+
+function geocodeCacheKey(seed) {
+  return "reverse:" + seed.lat.toFixed(3) + ":" + seed.lon.toFixed(3);
+}
+
+async function reverseGeocode(seed, onProgress) {
+  const key = geocodeCacheKey(seed);
+  const cached = readCache(key);
+  if (cached) return cached;
+
+  const task = async () => {
+    const wait = Math.max(0, 1050 - (Date.now() - lastNominatimRequestAt));
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    lastNominatimRequestAt = Date.now();
+    const url = new URL(NOMINATIM_URL);
+    url.search = new URLSearchParams({
+      format: "jsonv2",
+      lat: seed.lat.toFixed(6),
+      lon: seed.lon.toFixed(6),
+      zoom: "12",
+      addressdetails: "1",
+      extratags: "1",
+      "accept-language": "ja"
+    }).toString();
+    onProgress({ status: "municipality", message: "候補座標から市区町村を逆ジオコード中: " + seed.name });
+    const payload = await fetchJsonWithRetry(url.href, {
+      method: "GET",
+      mode: "cors",
+      headers: { Accept: "application/json" },
+      cache: "no-cache"
+    }, {
+      attempts: 2,
+      timeoutMs: 12000,
+      baseDelayMs: 1200,
+      maxDelayMs: 3500
+    });
+    const result = normalizeMunicipality(payload, seed);
+    writeCache(key, result);
+    return result;
+  };
+
+  const current = nominatimQueue.then(task, task);
+  nominatimQueue = current.catch(() => undefined);
+  return current;
+}
+
+export function relationToAreaId(relationId) {
+  const id = Number(relationId);
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2000000000) return null;
+  return 3600000000 + id;
+}
+
+function formatCoordinate(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min || number > max) {
+    throw new TypeError("Overpass検索座標が範囲外です。");
+  }
+  return number.toFixed(6);
+}
+
+export function buildRegionalOverpassQuery(seed, options = {}) {
+  if (!isValidJapanSeed(seed)) throw new TypeError("日本国内の検索候補座標が不正です。");
+  const areaId = relationToAreaId(options.relationId);
+  const lat = formatCoordinate(seed.lat, 20, 45.8);
+  const lon = formatCoordinate(seed.lon, 122, 154.5);
+  const maxElements = Math.round(clamp(options.maxElements, 100, 5000, REGIONAL_LIMITS.maxElements));
+  const header = "[out:json][timeout:45][maxsize:80000000];";
+  const filters = [
+    'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian)$"]',
+    'way["building"]',
+    'node["highway"~"^(traffic_signals|crossing|stop|give_way)$"]',
+    'node["crossing"]',
+    'nwr["amenity"~"^(school|hospital|police|fire_station|post_office|library|marketplace)$"]',
+    'nwr["tourism"]',
+    'nwr["shop"]'
+  ];
+  if (areaId) {
+    return header
+      + "area(" + areaId + ")->.searchArea;"
+      + "(" + filters.map((filter) => filter + "(area.searchArea);").join("")
+      + ");out body center geom " + maxElements + ";";
+  }
+  const radius = Math.round(clamp(options.radiusMeters, 300, 5000, REGIONAL_LIMITS.fallbackRadiusMeters));
+  return header
+    + "(" + filters.map((filter) => filter + "(around:" + radius + "," + lat + "," + lon + ");").join("")
+    + ");out body center geom " + maxElements + ";";
+}
+
+async function requestOverpass(query, onProgress) {
+  const failures = [];
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      onProgress({ status: "regional-osm", message: "OpenStreetMapの道路・建物・交差点候補を取得中: " + new URL(endpoint).host });
+      const payload = await fetchJsonWithRetry(endpoint, {
+        method: "POST",
+        mode: "cors",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          Accept: "application/json"
+        },
+        body: "data=" + encodeURIComponent(query)
+      }, {
+        attempts: 2,
+        timeoutMs: 45000,
+        baseDelayMs: 900,
+        maxDelayMs: 4000
+      });
+      if (Array.isArray(payload?.elements)) return { payload, endpoint, error: "" };
+      failures.push(new URL(endpoint).host + ": 応答形式が不正");
+    } catch (error) {
+      failures.push(new URL(endpoint).host + ": " + (error?.message || String(error)));
+    }
+  }
+  return { payload: null, endpoint: "", error: failures.join(" / ") };
+}
+
+function getElementCoordinate(element) {
+  const lat = Number(element?.lat ?? element?.center?.lat);
+  const lon = Number(element?.lon ?? element?.center?.lon);
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
+function geometryCentroid(geometry) {
+  if (!Array.isArray(geometry) || geometry.length < 3) return null;
+  const points = geometry.filter((point) => Number.isFinite(Number(point?.lat))
+    && Number.isFinite(Number(point?.lon)));
+  if (points.length < 3) return null;
+  const unique = points.slice(0, -1).length > 2 ? points.slice(0, -1) : points;
+  const lat = unique.reduce((sum, point) => sum + Number(point.lat), 0) / unique.length;
+  const lon = unique.reduce((sum, point) => sum + Number(point.lon), 0) / unique.length;
+  return isValidJapanSeed({ lat, lon }) ? { lat, lon } : null;
+}
+
+function elementName(tags = {}) {
+  return String(tags["name:ja"] || tags.name || tags.brand || tags.operator || "").trim().slice(0, 140);
+}
+
+function normalizeOsmId(element) {
+  if (!element || !["node", "way", "relation"].includes(element.type)) return "";
+  const id = Number(element.id);
+  return Number.isSafeInteger(id) && id > 0 ? element.type + "/" + id : "";
+}
+
+export function extractRoadIntersections(elements, options = {}) {
+  if (!Array.isArray(elements)) return [];
+  const roads = elements.filter((element) => element?.type === "way" && element?.tags?.highway
+    && Array.isArray(element.nodes) && element.nodes.length >= 2);
+  const roadsByNode = new Map();
+  const coordinatesByNode = new Map();
+  for (const way of roads) {
+    const wayId = normalizeOsmId(way);
+    if (!wayId) continue;
+    const geometry = Array.isArray(way.geometry) ? way.geometry : [];
+    way.nodes.forEach((nodeIdValue, index) => {
+      const nodeId = String(nodeIdValue);
+      if (!/^\d+$/.test(nodeId)) return;
+      if (!roadsByNode.has(nodeId)) roadsByNode.set(nodeId, new Map());
+      roadsByNode.get(nodeId).set(wayId, {
+        id: wayId,
+        name: elementName(way.tags || {}),
+        highway: String(way.tags.highway || "")
+      });
+      const point = geometry[index];
+      if (point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lon))) {
+        coordinatesByNode.set(nodeId, { lat: Number(point.lat), lon: Number(point.lon) });
+      }
+    });
+  }
+
+  const taggedNodes = new Map();
+  for (const element of elements) {
+    if (element?.type !== "node") continue;
+    const id = normalizeOsmId(element);
+    const point = getElementCoordinate(element);
+    if (!id || !point) continue;
+    taggedNodes.set(String(element.id), { tags: element.tags || {}, ...point });
+    coordinatesByNode.set(String(element.id), point);
+  }
+
+  const intersections = [];
+  for (const [nodeId, roadMap] of roadsByNode) {
+    const attachedRoads = [...roadMap.values()];
+    const tagged = taggedNodes.get(nodeId);
+    const signal = String(tagged?.tags?.highway || "");
+    const crossing = String(tagged?.tags?.crossing || "");
+    const roadCount = attachedRoads.length;
+    if (roadCount < 3 && !signal && !crossing) continue;
+    const point = coordinatesByNode.get(nodeId);
+    if (!point || !isValidJapanSeed(point)) continue;
+    const highways = [...new Set(attachedRoads.map((road) => road.highway).filter(Boolean))];
+    intersections.push({
+      id: "osm-node-" + nodeId,
+      osmId: Number(nodeId),
+      lat: point.lat,
+      lon: point.lon,
+      roadCount,
+      roads: attachedRoads,
+      roadNames: [...new Set(attachedRoads.map((road) => road.name).filter(Boolean))].slice(0, 6),
+      highwayTypes: highways,
+      trafficSignal: signal === "traffic_signals",
+      crossing: Boolean(crossing || signal === "crossing"),
+      stopControl: signal === "stop" || signal === "give_way",
+      source: "OpenStreetMap"
+    });
+  }
+
+  const max = Math.round(clamp(options.limit, 1, 2000, REGIONAL_LIMITS.maxIntersections));
+  intersections.sort((a, b) =>
+    Number(b.trafficSignal) - Number(a.trafficSignal)
+    || Number(b.crossing) - Number(a.crossing)
+    || b.roadCount - a.roadCount
+    || a.id.localeCompare(b.id)
+  );
+  return intersections.slice(0, max);
+}
+
+export function extractRegionalFeatures(elements, options = {}) {
+  const source = Array.isArray(elements) ? elements : [];
+  const seen = new Set();
+  const unique = source.filter((element) => {
+    const id = normalizeOsmId(element);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  const buildings = [];
+  const pois = [];
+  const roads = [];
+  for (const element of unique) {
+    const tags = element.tags || {};
+    const id = normalizeOsmId(element);
+    const point = getElementCoordinate(element) || geometryCentroid(element.geometry);
+    if (tags.highway && element.type === "way") {
+      roads.push({ id, name: elementName(tags), highway: String(tags.highway), ...point });
+    }
+    if (tags.building) {
+      buildings.push({
+        id,
+        name: elementName(tags),
+        building: String(tags.building),
+        levels: Number.isFinite(Number(tags["building:levels"])) ? Number(tags["building:levels"]) : null,
+        height: Number.isFinite(Number(tags.height)) ? Number(tags.height) : null,
+        buildingColour: String(tags["building:colour"] || tags.colour || ""),
+        roofColour: String(tags["roof:colour"] || ""),
+        lat: point?.lat ?? null,
+        lon: point?.lon ?? null
+      });
+    }
+    if (tags.amenity || tags.tourism || tags.shop || tags.historic || tags.leisure) {
+      pois.push({
+        id,
+        name: elementName(tags),
+        type: String(tags.amenity || tags.tourism || tags.shop || tags.historic || tags.leisure),
+        lat: point?.lat ?? null,
+        lon: point?.lon ?? null
+      });
+    }
+  }
+  const intersections = extractRoadIntersections(unique);
+  const buildingLimit = Math.round(clamp(options.buildingLimit, 1, 1000, REGIONAL_LIMITS.maxBuildings));
+  const poiLimit = Math.round(clamp(options.poiLimit, 1, 1000, REGIONAL_LIMITS.maxPois));
+  return {
+    counts: {
+      elements: unique.length,
+      roads: roads.length,
+      buildings: buildings.length,
+      intersections: intersections.length,
+      pois: pois.length
+    },
+    roads: roads.slice(0, 1000),
+    buildings: buildings.slice(0, buildingLimit),
+    intersections,
+    pois: pois.slice(0, poiLimit),
+    truncated: unique.length >= REGIONAL_LIMITS.maxElements
+  };
+}
+
+function makeCanvasSample(source, size = 64) {
+  if (!source || !Number.isFinite(Number(source.width)) || !Number.isFinite(Number(source.height))
+    || source.width < 1 || source.height < 1) return null;
+  if (source.width <= size && source.height <= size && typeof source.getContext === "function") {
+    return source;
+  }
+  let canvas = null;
+  try {
+    if (typeof OffscreenCanvas === "function") canvas = new OffscreenCanvas(size, size);
+    else if (typeof document !== "undefined") {
+      canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+    }
+    const context = canvas?.getContext?.("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(source, 0, 0, size, size);
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+export function extractVisualClues(sourceCanvas) {
+  const canvas = makeCanvasSample(sourceCanvas, 64);
+  const context = canvas?.getContext?.("2d", { willReadFrequently: true });
+  if (!context) {
+    return {
+      usable: false,
+      redRatio: 0,
+      greenRatio: 0,
+      blueRatio: 0,
+      whiteRatio: 0,
+      redRegions: [],
+      edgeDensity: 0,
+      orientationHistogram: Array(8).fill(0),
+      note: "Canvas画素を取得できないため視覚的手掛かりは未解析です。"
+    };
+  }
+
+  let frame;
+  try {
+    frame = context.getImageData(0, 0, canvas.width, canvas.height);
+  } catch {
+    return {
+      usable: false, redRatio: 0, greenRatio: 0, blueRatio: 0, whiteRatio: 0,
+      redRegions: [], edgeDensity: 0, orientationHistogram: Array(8).fill(0),
+      note: "ブラウザのCanvas保護制限により画素を取得できません。"
+    };
+  }
+  const width = canvas.width, height = canvas.height;
+  const pixelCount = width * height;
+  if (!pixelCount || frame.data.length < pixelCount * 4) {
+    return {
+      usable: false, redRatio: 0, greenRatio: 0, blueRatio: 0, whiteRatio: 0,
+      redRegions: [], edgeDensity: 0, orientationHistogram: Array(8).fill(0),
+      note: "画像の画素データが不完全です。"
+    };
+  }
+
+  const gray = new Uint8Array(pixelCount);
+  const redMask = new Uint8Array(pixelCount);
+  let red = 0, green = 0, blue = 0, white = 0;
+  for (let index = 0, pixel = 0; index < frame.data.length; index += 4, pixel++) {
+    const r = frame.data[index], g = frame.data[index + 1], b = frame.data[index + 2];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    gray[pixel] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+    if (r > 95 && r > g * 1.28 && r > b * 1.18) { red++; redMask[pixel] = 1; }
+    if (g > 75 && g > r * 1.16 && g > b * 1.08) green++;
+    if (b > 85 && b > r * 1.12 && b > g * 1.05) blue++;
+    if (min > 205 && max - min < 35) white++;
+  }
+
+  const redRegions = [];
+  const visited = new Uint8Array(pixelCount);
+  const stack = new Int32Array(pixelCount);
+  for (let start = 0; start < pixelCount; start++) {
+    if (!redMask[start] || visited[start]) continue;
+    let top = 0;
+    stack[top++] = start;
+    visited[start] = 1;
+    let area = 0, minX = width, minY = height, maxX = 0, maxY = 0;
+    while (top) {
+      const current = stack[--top];
+      const x = current % width, y = Math.floor(current / width);
+      area++;
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const next = ny * width + nx;
+          if (redMask[next] && !visited[next]) {
+            visited[next] = 1;
+            stack[top++] = next;
+          }
+        }
+      }
+    }
+    if (area >= Math.max(4, Math.ceil(pixelCount * 0.001))) {
+      redRegions.push({
+        x: Number((minX / width).toFixed(3)),
+        y: Number((minY / height).toFixed(3)),
+        width: Number(((maxX - minX + 1) / width).toFixed(3)),
+        height: Number(((maxY - minY + 1) / height).toFixed(3)),
+        areaRatio: Number((area / pixelCount).toFixed(4))
+      });
+    }
+  }
+  redRegions.sort((a, b) => b.areaRatio - a.areaRatio);
+
+  const orientationHistogram = Array(8).fill(0);
+  let edgeMagnitude = 0, edgeCount = 0;
+  if (width >= 3 && height >= 3) {
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const i = y * width + x;
+        const gx = -gray[i - width - 1] - 2 * gray[i - 1] - gray[i + width - 1]
+          + gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1];
+        const gy = -gray[i - width - 1] - 2 * gray[i - width] - gray[i - width + 1]
+          + gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1];
+        const magnitude = Math.hypot(gx, gy);
+        if (magnitude < 100) continue;
+        const angle = (Math.atan2(gy, gx) + Math.PI) % Math.PI;
+        const bin = Math.min(7, Math.floor(angle / Math.PI * 8));
+        orientationHistogram[bin] += magnitude;
+        edgeMagnitude += magnitude;
+        edgeCount++;
+      }
+    }
+  }
+  const orientationTotal = orientationHistogram.reduce((sum, value) => sum + value, 0);
+  const normalizedOrientation = orientationHistogram.map((value) =>
+    orientationTotal > 0 ? Number((value / orientationTotal).toFixed(4)) : 0
+  );
+  return {
+    usable: edgeCount > 0 || red > 0 || green > 0 || blue > 0,
+    redRatio: Number((red / pixelCount).toFixed(4)),
+    greenRatio: Number((green / pixelCount).toFixed(4)),
+    blueRatio: Number((blue / pixelCount).toFixed(4)),
+    whiteRatio: Number((white / pixelCount).toFixed(4)),
+    redRegions: redRegions.slice(0, 12),
+    edgeDensity: Number((edgeCount / pixelCount).toFixed(4)),
+    meanEdgeMagnitude: Number((edgeMagnitude / Math.max(1, edgeCount)).toFixed(2)),
+    orientationHistogram: normalizedOrientation,
+    note: "色領域・輪郭方向の画素特徴です。赤い領域を家・建物と断定する物体認識ではありません。"
+  };
+}
+
+function dedupeElements(elementGroups) {
+  const seen = new Map();
+  for (const elements of elementGroups) {
+    for (const element of elements || []) {
+      const id = normalizeOsmId(element);
+      if (id && !seen.has(id)) seen.set(id, element);
+    }
+  }
+  return [...seen.values()];
+}
+
+function makeAreaGroup(seed, municipality) {
+  const key = municipality.relationId
+    ? "relation:" + municipality.relationId
+    : municipality.prefecture && municipality.municipality !== "市区町村不明"
+      ? "name:" + municipality.prefecture + "/" + municipality.municipality
+      : "point:" + seed.lat.toFixed(2) + "/" + seed.lon.toFixed(2);
+  return { key, municipality, seeds: [seed] };
+}
+
+function groupSeedsByMunicipality(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const group = makeAreaGroup(row.seed, row.municipality);
+    if (groups.has(group.key)) {
+      groups.get(group.key).seeds.push(row.seed);
+      if (!groups.get(group.key).municipality.relationId && row.municipality.relationId) {
+        groups.get(group.key).municipality = row.municipality;
+      }
+    } else {
+      groups.set(group.key, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+export function summarizeRegionalReport(regions) {
+  return (regions || []).reduce((summary, region) => {
+    summary.municipalities++;
+    summary.roads += region.features?.counts?.roads || 0;
+    summary.buildings += region.features?.counts?.buildings || 0;
+    summary.intersections += region.features?.counts?.intersections || 0;
+    summary.pois += region.features?.counts?.pois || 0;
+    summary.truncated ||= Boolean(region.features?.truncated);
+    return summary;
+  }, { municipalities: 0, roads: 0, buildings: 0, intersections: 0, pois: 0, truncated: false });
+}
+
+export async function investigateJapanRegions(canvas, candidates, onProgress = () => {}, options = {}) {
+  const seeds = normalizeRegionalSeeds(candidates, options.maxSeeds, options.separationMeters);
+  const report = {
+    version: REGIONAL_ENGINE_VERSION,
+    status: "started",
+    generatedAt: new Date().toISOString(),
+    seeds,
+    imageClues: extractVisualClues(canvas),
+    regions: [],
+    summary: { municipalities: 0, roads: 0, buildings: 0, intersections: 0, pois: 0, truncated: false },
+    warnings: [],
+    streetReferences: [],
+    sources: ["OpenStreetMap / Overpass API", "Nominatim"]
+  };
+  if (!seeds.length) {
+    report.status = "no-seeds";
+    report.warnings.push("日本国内の有効な座標候補がありません。");
+    return report;
+  }
+
+  const geocoded = [];
+  for (const seed of seeds) {
+    try {
+      const municipality = await reverseGeocode(seed, onProgress);
+      geocoded.push({ seed, municipality });
+    } catch (error) {
+      report.warnings.push("市区町村逆ジオコード " + seed.name + ": " + (error?.message || String(error)));
+      geocoded.push({
+        seed,
+        municipality: normalizeMunicipality(null, seed)
+      });
+    }
+  }
+
+  const groups = groupSeedsByMunicipality(geocoded);
+  const elementGroups = [];
+  for (let index = 0; index < groups.length; index++) {
+    const group = groups[index];
+    const seed = group.seeds[0];
+    const areaQuery = relationToAreaId(group.municipality.relationId)
+      ? buildRegionalOverpassQuery(seed, { relationId: group.municipality.relationId })
+      : "";
+    let response = areaQuery
+      ? await requestOverpass(areaQuery, onProgress)
+      : { payload: null, endpoint: "", error: "市区町村の境界IDが取得できませんでした。" };
+    let coverage = areaQuery ? "行政区域データ範囲" : "候補周辺の限定範囲";
+    if (!response.payload?.elements?.length) {
+      const fallbackQuery = buildRegionalOverpassQuery(seed, {
+        radiusMeters: options.fallbackRadiusMeters || REGIONAL_LIMITS.fallbackRadiusMeters
+      });
+      const fallbackResponse = await requestOverpass(fallbackQuery, onProgress);
+      if (fallbackResponse.payload?.elements?.length) {
+        response = fallbackResponse;
+        coverage = "候補周辺約" + Math.round(clamp(options.fallbackRadiusMeters, 300, 5000, REGIONAL_LIMITS.fallbackRadiusMeters)) + "m";
+      } else if (response.error || fallbackResponse.error) {
+        report.warnings.push("OpenStreetMap取得 " + (group.municipality.displayName || seed.name)
+          + ": " + [response.error, fallbackResponse.error].filter(Boolean).join(" / "));
+      }
+    }
+
+    const elements = response.payload?.elements || [];
+    elementGroups.push(elements);
+    const features = extractRegionalFeatures(elements);
+    const region = {
+      id: group.key,
+      prefecture: group.municipality.prefecture || seed.region,
+      municipality: group.municipality.municipality,
+      displayName: group.municipality.displayName || [seed.region, group.municipality.municipality].filter(Boolean).join(" "),
+      relationId: group.municipality.relationId,
+      source: response.endpoint || "OpenStreetMap unavailable",
+      coverage,
+      complete: Boolean(group.municipality.relationId && elements.length > 0 && !features.truncated),
+      limited: !group.municipality.relationId || features.truncated || elements.length === 0,
+      queriedSeedCount: group.seeds.length,
+      seedCoordinates: group.seeds.map((item) => ({ lat: item.lat, lon: item.lon, name: item.name })),
+      features
+    };
+    report.regions.push(region);
+    onProgress({
+      status: "regional-complete",
+      message: (region.displayName || seed.name) + " の地理候補を整理しました。",
+      progress: Math.round((index + 1) / groups.length * 100),
+      counts: features.counts
+    });
+  }
+
+  // Remove duplicate elements across overlapping municipality/seed searches.
+  const combined = dedupeElements(elementGroups);
+  report.combinedFeatures = extractRegionalFeatures(combined, {
+    buildingLimit: REGIONAL_LIMITS.maxBuildings,
+    poiLimit: REGIONAL_LIMITS.maxPois
+  });
+  report.summary = summarizeRegionalReport(report.regions);
+  report.status = report.warnings.length ? "partial" : "complete";
+  if (report.summary.truncated) {
+    report.warnings.push("候補データが上限に達しました。一覧は取得できた範囲であり、全件とは限りません。");
+    report.status = "partial";
+  }
+  report.warnings.push("OpenStreetMapの登録状況は地域差があります。建物色や全交差点が必ず登録されているわけではありません。");
+  report.warnings.push("市区町村の境界情報がない場合は候補周辺のみを検索します。行政区域データが取得できても、対象タグ・取得上限・OSM未登録により完全な全件一覧を保証しません。");
+  return report;
+}
+
+export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMeters = REGIONAL_LIMITS.referenceLinkDistanceMeters) {
+  if (!report || !Array.isArray(report.regions)) return report;
+  const intersections = report.regions.flatMap((region) => region.features?.intersections || []);
+  const links = [];
+  const limit = clamp(maxDistanceMeters, 50, 1500, REGIONAL_LIMITS.referenceLinkDistanceMeters);
+  for (const photo of Array.isArray(photos) ? photos : []) {
+    if (!isValidJapanSeed(photo)) continue;
+    let closest = null;
+    for (const intersection of intersections) {
+      const distanceMeters = haversineMeters(photo, intersection);
+      if (distanceMeters <= limit && (!closest || distanceMeters < closest.distanceMeters)) {
+        closest = { intersection, distanceMeters };
+      }
+    }
+    if (!closest) continue;
+    const evidence = {
+      id: String(photo.id || ""),
+      pageUrl: String(photo.pageUrl || ""),
+      imageUrl: String(photo.imageUrl || ""),
+      thumbUrl: String(photo.thumbUrl || ""),
+      distanceMeters: Math.round(closest.distanceMeters),
+      visualMatches: Number.isFinite(photo.visualMatches) ? photo.visualMatches : null,
+      dinoImageSimilarity: Number.isFinite(photo.dinoImageSimilarity) ? photo.dinoImageSimilarity : null,
+      dinoPatch: photo.dinoPatch || null,
+      geometricConsistency: Number.isFinite(photo.visualGeometricConsistency) ? photo.visualGeometricConsistency : null,
+      intersectionId: closest.intersection.id,
+      source: "KartaView"
+    };
+    closest.intersection.streetReferences ||= [];
+    closest.intersection.streetReferences.push(evidence);
+    links.push(evidence);
+  }
+  for (const region of report.regions) {
+    for (const intersection of region.features?.intersections || []) {
+      intersection.streetReferences ||= [];
+      intersection.streetReferences.sort((a, b) =>
+        ((b.dinoPatch?.inliers ?? -1) - (a.dinoPatch?.inliers ?? -1))
+        || ((b.visualMatches ?? -1) - (a.visualMatches ?? -1))
+        || a.distanceMeters - b.distanceMeters
+      );
+    }
+  }
+  report.streetReferences = links;
+  report.summary.streetReferences = links.length;
+  return report;
+}
