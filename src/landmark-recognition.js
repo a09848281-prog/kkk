@@ -67,7 +67,7 @@ function normalizeClassifierRows(output) {
     const score = Number(row?.score);
     return label && Number.isFinite(score) && score >= 0 && score <= 1
       ? [{ label, score }] : [];
-  });
+  }).sort((a, b) => b.score - a.score);
 }
 
 export function combineLandmarkPromptResults(candidates, photographRows, illustrationRows) {
