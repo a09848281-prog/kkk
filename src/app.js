@@ -1,10 +1,10 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.16.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.16.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.16.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.16.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.16.0";
-import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.16.0";
-import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.16.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.17.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.17.0";
+import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.17.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.17.0";
+import { analyzeSceneEvidence, fuseLocationEvidence, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.17.0";
+import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.17.0";
+import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.17.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -27,7 +27,9 @@ const state = {
   landmarkRecognition: null,
   regionalEvidence: null,
   predictionRunning: false,
-  modelLoading: false
+  modelLoading: false,
+  preloadRunning: false,
+  preloaded: false
 };
 
 const runtimeStatus = $("runtimeStatus");
@@ -36,6 +38,7 @@ const analyzeButton = $("analyzeButton");
 const orbButton = $("orbButton");
 const loadDinoButton = $("loadDinoButton");
 const compareButton = $("compareButton");
+const preloadButton = $("preloadButton");
 const candidateResults = $("candidateResults");
 const progressWrap = $("progressWrap");
 const progressBar = $("progressBar");
@@ -376,6 +379,71 @@ function handleModelProgress(info) {
   }
 
   if (info.message) setProgress(3, info.message);
+}
+
+async function prepareOfflineResources() {
+  if (state.preloadRunning || state.predictionRunning) return;
+  state.preloadRunning = true;
+  setBusy(preloadButton, true, "一括取得中…");
+  setBusy(loadDinoButton, true, "準備中…");
+  const status = $("preloadStatus");
+  const maxBytes = 1024 * 1024 * 1024;
+  let storageBefore = 0;
+  try {
+    if (navigator.storage?.estimate) {
+      const estimate = await navigator.storage.estimate();
+      storageBefore = Number(estimate.usage) || 0;
+      const free = Number(estimate.quota) - storageBefore;
+      if (Number.isFinite(free) && free > 0 && free < 460 * 1024 * 1024) {
+        if (status) status.textContent = "このブラウザの空き容量が少なめです。不要なサイトデータを整理すると安定します。";
+      }
+    }
+    let persistent = false;
+    try { persistent = await navigator.storage?.persist?.() || false; } catch { /* optional browser permission */ }
+    setProgress(2, "① オフライン用AI・地理データの取得を開始…", "保存上限の目安: 1 GB · 大容量モデルは順番に取得してメモリを節約します。");
+    const assets = await preloadAllModelsAndData((info) => {
+      if (info.status === "preload" && Number.isFinite(info.progress)) {
+        setProgress(4 + info.progress * 0.68, "AIデータ: " + (info.message || info.stage || "取得中"));
+      } else if (info.file || info.loaded !== undefined) {
+        const detail = formatBytes(info.loaded || 0) + (Number.isFinite(info.total) ? " / " + formatBytes(info.total) : "");
+        setProgress(6, "AIモデル取得: " + (info.file || info.preloadStage || "準備中"), detail);
+      }
+    });
+    await preloadSceneRecognitionResources((info) => {
+      setProgress(76, info.message || "OCRデータを保存中…");
+    });
+    await preloadMetadataLibrary();
+    setProgress(94, "アプリ本体・地図表示ライブラリ・日本国内データを確認中…");
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration?.();
+      await registration?.update?.();
+    } catch { /* static shell may still be cached */ }
+    const estimateAfter = await navigator.storage?.estimate?.().catch?.(() => null);
+    const storageUsed = Number(estimateAfter?.usage) || storageBefore;
+    const addedBytes = Math.max(0, storageUsed - storageBefore);
+    if (addedBytes > maxBytes) {
+      throw new Error("このアプリの初回保存量が1 GBの上限を超えました。ブラウザの保存領域を確認してください。");
+    }
+    try { localStorage.setItem("nova-geo-preloaded-v0.17.0", "1"); } catch { /* marker is optional */ }
+    state.preloaded = true;
+    state.geoReady = false;
+    setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
+    if (status) status.textContent = "準備完了 · モデル約" + assets.modelWeightsEstimateMB
+      + " MB + OCR・地理データ。ブラウザ保存領域 " + (persistent ? "永続化許可あり" : "ブラウザ設定に依存") + "。";
+    setProgress(100, "初回ダウンロード完了。次回からAIモデルは端末内キャッシュを利用します。",
+      "モデル重み概算 " + assets.modelWeightsEstimateMB + " MB · GPSギャラリー "
+      + assets.galleryEntries.toLocaleString() + "点 · OCR 日本語/英語 · " + formatBytes(addedBytes) + " 保存");
+    toast("初回AI・地理データの準備が完了しました。");
+  } catch (error) {
+    const message = error?.message || String(error);
+    if (status) status.textContent = "準備に失敗: " + message;
+    setProgress(0, "初回ダウンロードに失敗しました。", message);
+    toast("一括ダウンロードエラー: " + message);
+  } finally {
+    state.preloadRunning = false;
+    setBusy(preloadButton, false);
+    setBusy(loadDinoButton, false);
+  }
 }
 
 async function loadAiModel() {
@@ -922,58 +990,62 @@ function renderRegionalInvestigation(report) {
 function renderCandidates(results) {
   candidateResults.replaceChildren();
   candidateResults.className = "candidate-list";
-  if (!results.length) {
+  if (!Array.isArray(results) || !results.length) {
     candidateResults.textContent = "位置候補が返されませんでした。別の写真で再試行してください。";
     candidateResults.className = "candidate-list empty-state";
     return;
   }
+
+  const summary = document.createElement("p");
+  summary.className = "candidate-summary";
+  summary.textContent = "候補 " + results.length + "件。『未検証』はAIの類似度順位だけで、撮影地を確認できていない状態です。地図上の番号と下の候補番号は対応しています。";
+  candidateResults.append(summary);
 
   results.forEach((item, index) => {
     const row = document.createElement("article");
     row.className = "candidate";
     row.tabIndex = 0;
     row.setAttribute("role", "button");
-    row.setAttribute("aria-label", (index + 1) + "位の位置候補 " + item.name + " を地図で表示");
+    row.setAttribute("aria-label", (index + 1) + "位の位置候補を地図で表示");
 
     const preview = document.createElement("div");
     preview.className = "candidate-placeholder";
-    preview.textContent = "GPS";
+    preview.textContent = String(index + 1);
 
     const info = document.createElement("div");
     const title = document.createElement("b");
-    title.textContent = (index + 1) + ". " + item.name;
+    title.textContent = (index + 1) + ". " + (item.municipality || item.name || "日本国内候補");
     const detail = document.createElement("small");
     const mapEvidence = item.osmEvidence;
     const corroboration = mapEvidence
-      ? " · 周辺 " + mapEvidence.roads + "道路 / " + mapEvidence.buildings + "建物"
+      ? "周辺 " + (mapEvidence.roads || 0) + "道路 / " + (mapEvidence.buildings || 0) + "建物"
         + (mapEvidence.textMatches?.length ? " · OCR地名一致 " + mapEvidence.textMatches.length : "")
       : "";
-    const streetClipDetail = item.streetClipTopPrefecture
-      ? " · StreetCLIP地域AI " + item.streetClipTopPrefecture
-        + (Number.isFinite(item.streetClipTopScore) ? "（相対スコア " + item.streetClipTopScore.toFixed(3) + "）" : "")
-      : "";
-    detail.textContent = item.region + " · "
-      + item.lat.toFixed(5) + ", " + item.lon.toFixed(5) + corroboration
-      + streetClipDetail
-      + (Number.isFinite(item.geoClipOriginalRank) && item.geoClipOriginalRank !== item.geoRank
-        ? " · GeoCLIP元順位 #" + item.geoClipOriginalRank : "");
-    info.append(title, detail);
+    detail.textContent = [
+      item.region,
+      Number(item.lat).toFixed(5) + ", " + Number(item.lon).toFixed(5),
+      corroboration
+    ].filter(Boolean).join(" · ");
+
+    const verification = document.createElement("small");
+    verification.className = "candidate-confidence";
+    verification.textContent = item.evidenceStrength || "未検証 — AI類似度の順位のみ";
+    info.append(title, detail, verification);
 
     const score = document.createElement("div");
     score.className = "score";
-    const corroborationPoints = item.evidence
-      ? item.evidence.mapNamePoints + item.evidence.commonsGpsPoints + (item.evidence.streetViewPoints || 0)
-      : 0;
-    score.textContent = corroborationPoints > 0
-      ? "追加根拠 +" + corroborationPoints
-      : "AI順位 #" + item.geoRank;
-    if (item.evidenceStrength) {
-      const strength = document.createElement("small");
-      strength.textContent = item.evidenceStrength;
-      strength.style.display = "block";
-      strength.style.fontSize = "9px";
-      score.append(strength);
-    }
+    score.textContent = item.evidence?.regionalVisualMatches
+      ? "道路写真一致"
+      : item.evidence?.streetVisualMatches
+        ? "参照写真一致"
+        : item.evidence?.ocrMapNameMatches >= 2
+          ? "地名複数一致"
+          : item.evidenceStrength?.startsWith("未検証")
+            ? "未検証" : "補助根拠";
+    const scoreDetail = document.createElement("small");
+    scoreDetail.textContent = "GeoCLIP #" + (item.geoClipOriginalRank || item.geoRank || index + 1)
+      + (Number.isFinite(item.rankingScore) ? " · 相対値 " + item.rankingScore.toFixed(3) : "");
+    score.append(scoreDetail);
 
     row.append(preview, info, score);
     row.addEventListener("click", () => focusCandidate(item));
@@ -1063,7 +1135,7 @@ async function compareLandmarks() {
       }
     }, {
       topK: 10, multiCrop: true,
-      multiCropCount: useStreetClip ? 5 : 3,
+      multiCropCount: useStreetClip ? 3 : 2,
       useStreetClip
     });
     if (predictionToken !== state.selectionToken) return;
@@ -1179,7 +1251,17 @@ async function compareLandmarks() {
       evidence.warnings.push("市区町村の追加調査: " + message);
     }
 
-    const fusedResults = fuseLocationEvidence(results, evidence);
+    const municipalityByCandidate = new Map();
+    for (const region of regionalReport?.regions || []) {
+      for (const seed of region.seedCoordinates || []) {
+        municipalityByCandidate.set(String(seed.id), region.displayName || region.municipality || "");
+      }
+    }
+    const namedResults = results.map((item) => ({
+      ...item,
+      municipality: municipalityByCandidate.get(String(item.id)) || ""
+    }));
+    const fusedResults = fuseLocationEvidence(namedResults, evidence, regionalReport);
     renderCandidates(fusedResults);
     updateMap(fusedResults);
 
@@ -1255,25 +1337,46 @@ async function initMap() {
     worldCopyJump: true,
     zoomControl: true,
     scrollWheelZoom: true,
-    maxZoom: 19
+    maxZoom: 19,
+    preferCanvas: true
   }).setView([36.5, 138.0], 5);
 
+  const gsiStandard = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+    minZoom: 2,
+    maxZoom: 18,
+    maxNativeZoom: 18,
+    attribution: '<a href="https://maps.gsi.go.jp/">国土地理院・地理院タイル</a>'
+  });
+  const gsiPhotoLayer = L.tileLayer("https://maps.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+    minZoom: 2,
+    maxZoom: 18,
+    maxNativeZoom: 18,
+    attribution: '<a href="https://maps.gsi.go.jp/">国土地理院・航空写真</a>'
+  });
   const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     minZoom: 1,
     maxZoom: 19,
     maxNativeZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   });
-  const gsiPhotoLayer = L.tileLayer("https://maps.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
-    minZoom: 2,
-    maxZoom: 18,
-    maxNativeZoom: 18,
-    attribution: '<a href="https://maps.gsi.go.jp/">国土地理院・地理院タイル（全国最新写真）</a>'
+
+  const mapStatus = $("mapStatus");
+  let tileLoaded = false;
+  gsiStandard.on("tileload", () => {
+    tileLoaded = true;
+    if (mapStatus) mapStatus.textContent = "地図タイルを表示中 · 国土地理院";
   });
-  osmLayer.addTo(map);
+  gsiStandard.on("tileerror", () => {
+    if (!tileLoaded && mapStatus) mapStatus.textContent = "国土地理院タイルに接続できません。レイヤーからOpenStreetMapも試せます。";
+  });
+  gsiPhotoLayer.on("tileerror", () => {
+    if (mapStatus) mapStatus.textContent = "航空写真を取得できません。標準地図へ戻してください。";
+  });
+  gsiStandard.addTo(map);
   L.control.layers({
-    "OpenStreetMap": osmLayer,
-    "国土地理院・航空写真": gsiPhotoLayer
+    "国土地理院・標準地図": gsiStandard,
+    "国土地理院・航空写真": gsiPhotoLayer,
+    "OpenStreetMap": osmLayer
   }, null, { collapsed: true }).addTo(map);
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
 
@@ -1281,53 +1384,69 @@ async function initMap() {
   state.markerLayer = L.layerGroup().addTo(map);
   state.gpsMarkerLayer = L.layerGroup().addTo(map);
   state.candidateMarkers = new Map();
+  map.whenReady(() => {
+    window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+  });
+  window.addEventListener("resize", () => map.invalidateSize({ pan: false }), { passive: true });
   updateMap(state.landmarks);
 }
 
 function updateMap(items) {
   if (!state.map || !state.markerLayer) return;
+  const safeItems = Array.isArray(items) ? items : [];
   state.markerLayer.clearLayers();
   state.candidateMarkers.clear();
 
-  const hasRankedCandidates = items.length > 0;
-  const display = hasRankedCandidates ? items.slice(0, 10) : state.landmarks;
+  const hasRankedCandidates = safeItems.length > 0;
+  const display = hasRankedCandidates ? safeItems.slice(0, 10) : state.landmarks;
+  const points = [];
   display.forEach((item, index) => {
+    const lat = Number(item.lat), lon = Number(item.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    points.push([lat, lon]);
     const rank = index + 1;
-    const icon = hasRankedCandidates ? window.L.divIcon({
+    const icon = window.L.divIcon({
       className: "",
-      html: '<span class="candidate-pin ' + (rank === 1 ? "first" : "") + '">' + rank + "</span>",
+      html: '<span class="candidate-pin ' + (rank === 1 ? "first" : "") + '">' + (hasRankedCandidates ? rank : "★") + "</span>",
       iconSize: rank === 1 ? [34, 34] : [28, 28],
       iconAnchor: rank === 1 ? [17, 17] : [14, 14]
-    }) : undefined;
+    });
 
     const popup = hasRankedCandidates
-      ? "<b>統合候補 #" + rank + " · " + escapeHtml(item.name) + "</b><br>"
-        + escapeHtml(item.lat.toFixed(5) + ", " + item.lon.toFixed(5)) + "<br>"
-        + escapeHtml(item.region)
-        + (Number.isFinite(item.geoClipOriginalRank)
-          ? "<br><small>GeoCLIP元順位 #" + item.geoClipOriginalRank + "</small>" : "")
-        + "<br><small>日本国内の陸地内で再探索したGeoCLIP候補です。正確な撮影GPSではありません。</small>"
+      ? "<b>参考候補 #" + rank + " · " + escapeHtml(item.municipality || item.name || "日本国内候補") + "</b><br>"
+        + escapeHtml(lat.toFixed(5) + ", " + lon.toFixed(5)) + "<br>"
+        + escapeHtml(item.evidenceStrength || "未検証 — AI類似度の順位のみ")
+        + "<br><small>GeoCLIPの類似度順位であり、撮影GPSや確定地点ではありません。</small>"
       : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
-
-    const marker = window.L.marker([item.lat, item.lon], icon ? { icon } : {}).bindPopup(popup);
+    const marker = window.L.marker([lat, lon], { icon }).bindPopup(popup);
     marker.addTo(state.markerLayer);
-    state.candidateMarkers.set(item.id, marker);
+    if (item.id) state.candidateMarkers.set(item.id, marker);
   });
 
   const summary = $("mapSummary");
   if (hasRankedCandidates) {
-    const top = items[0];
+    const top = safeItems[0];
     summary.classList.remove("hidden");
-    $("mapCandidateTitle").textContent = "日本国内 第1候補: " + top.name;
+    $("mapCandidateTitle").textContent = "第1候補: " + (top.municipality || top.name);
     $("mapCandidateDetail").textContent =
-      top.lat.toFixed(5) + ", " + top.lon.toFixed(5) + " · " + top.region;
-    state.map.setView([top.lat, top.lon], 10);
+      Number(top.lat).toFixed(5) + ", " + Number(top.lon).toFixed(5)
+      + " · " + (top.evidenceStrength || "未検証");
+    if (points.length > 1) {
+      state.map.fitBounds(window.L.latLngBounds(points), {
+        padding: [28, 28],
+        maxZoom: 9,
+        animate: false
+      });
+    } else if (points.length === 1) {
+      state.map.setView(points[0], 12, { animate: false });
+    }
   } else {
     summary.classList.add("hidden");
     $("mapCandidateTitle").textContent = "—";
     $("mapCandidateDetail").textContent = "—";
-    state.map.setView([36.5, 138.0], 5);
+    state.map.setView([36.5, 138.0], 5, { animate: false });
   }
+  window.requestAnimationFrame(() => state.map?.invalidateSize?.({ pan: false }));
 }
 
 function toggleExifGps() {
@@ -1419,6 +1538,10 @@ function bindEvents() {
     void handleFile(fileInput.files?.[0]);
   });
   $("clearPhoto").addEventListener("click", clearPhoto);
+  preloadButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    void prepareOfflineResources();
+  });
   $("showExifGpsButton").addEventListener("click", toggleExifGps);
   analyzeButton.addEventListener("click", runImageAnalysis);
   orbButton.addEventListener("click", runOrb);
@@ -1455,21 +1578,36 @@ async function init() {
   bindEvents();
   const startupWarnings = [];
   try {
+    if ("serviceWorker" in navigator) {
+      await navigator.serviceWorker.register("./service-worker.js?v=0.17.0");
+    }
+  } catch (error) {
+    startupWarnings.push("オフライン用アプリ本体キャッシュは未登録です: " + (error?.message || String(error)));
+  }
+  try {
     state.landmarks = await loadLandmarks();
   } catch {
     state.landmarks = [];
     startupWarnings.push("補助ランドマークは未取得です。GPSモデル単独で続行できます。");
   }
+  try {
+    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.17.0") === "1";
+  } catch { state.preloaded = false; }
+  if (state.preloaded && $("preloadStatus")) {
+    $("preloadStatus").textContent = "以前の一括準備記録あり。モデルキャッシュが消えている場合は再実行してください。";
+  }
   $("analysisState").textContent = "待機中";
   try {
     await initMap();
-  } catch {
-    startupWarnings.push("地図を初期化できませんでした。写真解析は継続できます。");
+  } catch (error) {
+    startupWarnings.push("地図を初期化できませんでした: " + (error?.message || String(error)));
+    const mapStatus = $("mapStatus");
+    if (mapStatus) mapStatus.textContent = "地図ライブラリを取得できません。ネットワークを確認してください。";
   }
   runtimeStatus.textContent = startupWarnings.length
-    ? "一部の補助機能はオフライン" : "端末内処理 · WASM CPU";
+    ? "一部機能が未接続" : "ローカルAI · WASM CPU";
   if (startupWarnings.length) {
-    setProgress(0, "起動しました。一部の補助機能は利用できません。", startupWarnings.join(" "));
+    setProgress(0, "起動しました。一部機能は未接続です。", startupWarnings.join(" "));
   }
 }
 
