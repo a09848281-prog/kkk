@@ -3,6 +3,8 @@
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
 
+v0.16.0 also carries forward the v0.15.1 geocoding hotfix: public Nominatim reverse-geocoding requests send only the site's origin as Referer, while requests remain serialized and cached. The public Nominatim service is not an unlimited or bulk commercial geocoder; production-scale use requires a compliant provider or self-hosted deployment.
+
 ## v0.16.0 visual landmark recognition for photos and illustrations
 
 - The old catalogue was previously used only to add the nearest landmark name to a GeoCLIP GPS candidate. It did not visually recognize a named landmark. v0.16.0 adds a separate image-to-text recognition stage.
