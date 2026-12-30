@@ -176,10 +176,10 @@ async function reverseGeocode(seed, onProgress) {
       referrerPolicy: "origin",
       cache: "no-cache"
     }, {
-      attempts: 2,
-      timeoutMs: 12000,
-      baseDelayMs: 1200,
-      maxDelayMs: 3500
+      attempts: 1,
+      timeoutMs: 8000,
+      baseDelayMs: 800,
+      maxDelayMs: 1800
     });
     const result = normalizeMunicipality(payload, seed);
     writeCache(key, result);
@@ -251,10 +251,10 @@ async function requestOverpass(query, onProgress) {
         },
         body: "data=" + encodeURIComponent(query)
       }, {
-        attempts: 2,
-        timeoutMs: 45000,
-        baseDelayMs: 900,
-        maxDelayMs: 4000
+        attempts: 1,
+        timeoutMs: 12000,
+        baseDelayMs: 700,
+        maxDelayMs: 1800
       });
       if (Array.isArray(payload?.elements)) {
         const remark = String(payload.remark || "").trim();
@@ -877,10 +877,10 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
         headers: { Accept: "application/json" },
         cache: "no-cache"
       }, {
-        attempts: 2,
-        timeoutMs: 18000,
-        baseDelayMs: 700,
-        maxDelayMs: 2500
+        attempts: 1,
+        timeoutMs: 9000,
+        baseDelayMs: 500,
+        maxDelayMs: 1500
       });
       const photos = parseKartaViewPhotos(payload, {
         id: target.id,
