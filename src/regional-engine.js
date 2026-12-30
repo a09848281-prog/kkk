@@ -210,7 +210,7 @@ export function buildRegionalOverpassQuery(seed, options = {}) {
   const header = "[out:json][timeout:45][maxsize:80000000];";
   const filters = [
     'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian)$"]',
-    'way["building"]',
+    'nwr["building"]',
     'node["highway"~"^(traffic_signals|crossing|stop|give_way)$"]',
     'node["crossing"]',
     'nwr["amenity"~"^(school|hospital|police|fire_station|post_office|library|marketplace)$"]',
@@ -290,19 +290,24 @@ export function extractRoadIntersections(elements, options = {}) {
     && Array.isArray(element.nodes) && element.nodes.length >= 2);
   const roadsByNode = new Map();
   const coordinatesByNode = new Map();
+  const roadArmsByNode = new Map();
   for (const way of roads) {
     const wayId = normalizeOsmId(way);
     if (!wayId) continue;
     const geometry = Array.isArray(way.geometry) ? way.geometry : [];
     way.nodes.forEach((nodeIdValue, index) => {
       const nodeId = String(nodeIdValue);
-      if (!/^\d+$/.test(nodeId)) return;
+      if (!/^\\d+$/.test(nodeId)) return;
       if (!roadsByNode.has(nodeId)) roadsByNode.set(nodeId, new Map());
       roadsByNode.get(nodeId).set(wayId, {
         id: wayId,
         name: elementName(way.tags || {}),
         highway: String(way.tags.highway || "")
       });
+      // Count incident road segments (arms), not only distinct way IDs.
+      // A normal four-way crossing can be represented by two through-ways.
+      const armCount = Number(index > 0) + Number(index < way.nodes.length - 1);
+      roadArmsByNode.set(nodeId, (roadArmsByNode.get(nodeId) || 0) + armCount);
       const point = geometry[index];
       if (point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lon))) {
         coordinatesByNode.set(nodeId, { lat: Number(point.lat), lon: Number(point.lon) });
@@ -327,7 +332,8 @@ export function extractRoadIntersections(elements, options = {}) {
     const signal = String(tagged?.tags?.highway || "");
     const crossing = String(tagged?.tags?.crossing || "");
     const roadCount = attachedRoads.length;
-    if (roadCount < 3 && !signal && !crossing) continue;
+    const roadArms = roadArmsByNode.get(nodeId) || roadCount;
+    if (roadArms < 3 && !signal && !crossing) continue;
     const point = coordinatesByNode.get(nodeId);
     if (!point || !isValidJapanSeed(point)) continue;
     const highways = [...new Set(attachedRoads.map((road) => road.highway).filter(Boolean))];
@@ -337,6 +343,7 @@ export function extractRoadIntersections(elements, options = {}) {
       lat: point.lat,
       lon: point.lon,
       roadCount,
+      roadArms,
       roads: attachedRoads,
       roadNames: [...new Set(attachedRoads.map((road) => road.name).filter(Boolean))].slice(0, 6),
       highwayTypes: highways,
@@ -351,7 +358,7 @@ export function extractRoadIntersections(elements, options = {}) {
   intersections.sort((a, b) =>
     Number(b.trafficSignal) - Number(a.trafficSignal)
     || Number(b.crossing) - Number(a.crossing)
-    || b.roadCount - a.roadCount
+    || b.roadArms - a.roadArms
     || a.id.localeCompare(b.id)
   );
   return intersections.slice(0, max);
@@ -740,7 +747,11 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
   report.warnings.push("OpenStreetMapの登録状況は地域差があります。建物色・全交差点・住宅が必ず登録されているわけではありません。");
   report.warnings.push("市区町村境界の取得とOSMタグの登録範囲に依存するため、完全な全件総当たりを保証しません。");
   report.warnings.push("個人宅の特定を避けるため、住宅建物の個別住所・所有者・特定候補の提示は行わず、建物は集計と景観特徴として扱います。");
-  report.status = report.warnings.some((warning) => /取得|上限|境界/.test(warning)) ? "partial" : "complete";
+  report.status = report.regions.length > 0
+    && report.regions.every((region) => region.areaQuerySucceeded && !region.features?.truncated
+      && (region.features?.counts?.elements || 0) > 0)
+    && !report.warnings.some((warning) => /Nominatim|Overpass取得|OSM取得|逆ジオコード/.test(warning))
+    ? "complete" : "partial";
   return report;
 }
 
