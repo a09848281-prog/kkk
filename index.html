@@ -117,7 +117,7 @@
         <span class="pill" id="landmarkRecognitionStatus">位置推定後に実行</span>
       </div>
       <p class="evidence-intro">GeoCLIPのGPS順位とは別に、CLIP画像・文章モデルで画像そのものを東京タワー、スカイツリー、各地のテレビ塔、城・寺社などの説明文と比較します。「写真」と「イラスト／描画」の2通りで判定し、画風の違いによる取りこぼしを減らします。</p>
-      <div class="model-size"><strong>追加モデル重み：約312 MB（初回のみ）</strong><small>CLIP ViT-B/32 Q4 CPU版（画像189 MB＋文章123 MB）。GeoCLIP・DINOv2と合わせたモデル重みの概算は約520 MBです。端末内WASM CPUで推論し、画像そのものを外部へ送信しません。設定・トークナイザー等の追加ファイルと実行時メモリは別途必要です。</small></div>
+      <div class="model-size"><strong>追加モデル重み：約125.8 MB（初回のみ）</strong><small>CLIP ViT-B/32 Q4F16統合ONNXモデル。GeoCLIP・DINOv2と合わせたモデル重みの概算は約333 MBです。端末内WASM CPUで推論し、画像そのものを外部へ送信しません。設定・トークナイザー等の追加ファイルと実行時メモリは別途必要です。</small></div>
       <div id="landmarkRecognitionSummary" class="landmark-recognition-summary">位置推定後に独立したランドマーク認識を実行します。</div>
       <div id="landmarkRecognitionResults" class="landmark-recognition-results"></div>
       <p class="disclaimer">CLIPスコアは候補ラベル間の相対的な意味一致であり、成功確率・GPS精度ではありません。表示する座標はランドマーク自体の基準位置で、撮影者の位置を示すものではありません。似た塔や城があるため、地図・候補画像を必ず確認してください。</p>
