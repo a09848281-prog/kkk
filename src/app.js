@@ -360,12 +360,12 @@ function handleModelProgress(info) {
 async function loadAiModel() {
   setBusy(loadDinoButton, true, "GeoCLIP取得中…");
   setMetric("dinoStatus", "取得中");
-  setProgress(2, "GeoCLIPの2モデルを準備中…", "Q4量子化モデルの重み合計は約237 MBです（初回のみ取得）。");
+  setProgress(2, "GeoCLIPの2モデルを準備中…", "BnB4画像モデル＋UINT8座標モデル、重み合計は約190 MBです（初回のみ取得）。");
   try {
     await loadGeoClipModels(handleModelProgress);
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
-    setProgress(100, "GeoCLIP / Q4 / WASM 準備完了", "画像モデル＋GPSモデル。GPSギャラリーは位置推定時に取得します。");
+    setProgress(100, "GeoCLIP / BnB4 + UINT8 / WASM 準備完了", "画像モデル＋GPSモデル。GPSギャラリーは位置推定時に取得します。");
     toast("GeoCLIP日本国内位置推定モデルを読み込みました。");
     window.setTimeout(clearProgress, 3500);
   } catch (error) {
@@ -752,9 +752,11 @@ async function compareLandmarks() {
       && (evidence.streetViewDinoEnabled === false
         || (Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78))
     ).length || 0;
+    const streetMatchMethod = evidence.streetViewDinoEnabled === false
+      ? "ORB＋GeoCLIP" : "ORB＋GeoCLIP＋DINOv2";
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
-      "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP＋DINOv2一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount
-        + "件 · 候補は推定値です。");
+      "KartaView公開道路画像 " + streetCount + "件（" + streetMatchMethod + "一致 " + streetMatches
+        + "件） · 追加根拠 " + evidenceCount + "件 · 候補は推定値です。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
     toast("日本国内位置推定と公開道路画像・OCR・地図の照合が完了しました。");

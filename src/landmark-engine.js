@@ -182,7 +182,7 @@ export async function loadGeoClipModels(onProgress = () => {}) {
           model_file_name: "vision_model",
           dtype: "bnb4",
           device: "wasm",
-          progress_callback: modelProgress(onProgress, "vision_model_q4.onnx")
+          progress_callback: modelProgress(onProgress, "vision_model_bnb4.onnx")
         }),
         900000,
         "GeoCLIP画像モデルの取得・初期化が15分でタイムアウトしました。"
@@ -194,7 +194,7 @@ export async function loadGeoClipModels(onProgress = () => {}) {
           model_file_name: "location_model",
           dtype: "uint8",
           device: "wasm",
-          progress_callback: modelProgress(onProgress, "location_model_q4.onnx")
+          progress_callback: modelProgress(onProgress, "location_model_uint8.onnx")
         }),
         300000,
         "GeoCLIP座標モデルの取得・初期化が5分でタイムアウトしました。"
@@ -987,7 +987,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     radiusKm: 1.5, stepKm: 0.3, decimals: 5, stage: "詳細再探索"
   });
   if (!fineGrid.length) throw new Error("日本国内の詳細再探索地点を作成できませんでした。");
-  progress(onProgress, "fine", "最上位地域を約400 m間隔で詳細再探索中… "
+  progress(onProgress, "fine", "最上位地域を約300 m間隔で詳細再探索中… "
     + fineGrid.length.toLocaleString() + "地点");
   const fine = await scoreCoordinates(
     models, imageVector, fineGrid, onProgress,
