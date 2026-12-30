@@ -807,9 +807,8 @@ export function selectIntersectionReferenceTargets(regions, limit = 20, separati
   const separation = clamp(separationMeters, 0, 5000, 180);
   if (!source.length) return [];
 
-  // Start with the strongest mapped intersection, then use farthest-point
-  // sampling with a modest feature bonus to avoid spending every photo query
-  // on one dense downtown cluster.
+  // Use farthest-point sampling after the strongest mapped intersection
+  // so reference-image requests are spread across the municipality.
   const selected = [source[0]];
   const remaining = source.slice(1);
   while (selected.length < max && remaining.length) {
