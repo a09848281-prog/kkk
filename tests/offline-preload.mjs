@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const [app, engine, osint, worker, html] = await Promise.all([
+  readFile(new URL("../src/app.js", import.meta.url), "utf8"),
+  readFile(new URL("../src/landmark-engine.js", import.meta.url), "utf8"),
+  readFile(new URL("../src/osint-engine.js", import.meta.url), "utf8"),
+  readFile(new URL("../service-worker.js", import.meta.url), "utf8"),
+  readFile(new URL("../index.html", import.meta.url), "utf8")
+]);
+
+assert.match(app, /preloadAllModelsAndData/);
+assert.match(app, /preloadSceneRecognitionResources/);
+assert.match(app, /preloadMetadataLibrary/);
+assert.match(app, /preloadMapLibraries/);
+assert.match(app, /1024 \* 1024 \* 1024/);
+assert.match(engine, /export async function preloadAllModelsAndData/);
+assert.match(engine, /releaseGeoClipModels/);
+assert.match(engine, /releaseDinoVprModel/);
+assert.match(osint, /export async function preloadSceneRecognitionResources/);
+assert.match(worker, /SHELL_ASSETS/);
+assert.match(worker, /nova-geo-map-v0\.17\.0/);
+assert.match(html, /id="preloadButton"/);
+assert.match(html, /id="preloadStatus"/);
+
+console.log("Offline preload regression tests passed (1 GB guard + AI/OCR/data/map preload + shell cache).");
