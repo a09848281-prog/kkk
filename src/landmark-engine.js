@@ -1,4 +1,4 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.17.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.18.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -77,7 +77,7 @@ function getCoordinateBatchSize() {
 }
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.17.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.18.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
@@ -767,7 +767,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.17.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.18.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
