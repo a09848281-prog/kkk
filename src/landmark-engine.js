@@ -4,6 +4,7 @@ let geoModelsPromise;
 let transformersModulePromise;
 let galleryPromise;
 let dinoVprPromise;
+let publicLandmarkClassifierPromise;
 const TRANSFORMERS_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
   "https://esm.sh/@huggingface/transformers@3.8.1?bundle",
@@ -295,6 +296,57 @@ export async function loadDinoVprModel(onProgress = () => {}) {
     throw error;
   });
   return dinoVprPromise;
+}
+
+export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 198.5;
+
+export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
+  if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
+  publicLandmarkClassifierPromise = (async () => {
+    const transformers = await importTransformers(onProgress);
+    if (typeof transformers.pipeline !== "function") {
+      throw new Error("Transformers.js zero-shot-image-classification pipelineがありません。");
+    }
+    configureRuntime(transformers.env);
+    progress(onProgress, "landmark-clip-runtime",
+      "独立ランドマーク認識 CLIP Q4F16（画像126 MB＋文章72.5 MB）を準備中…");
+    const classifier = await retryOperation(() => withTimeout(
+      transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
+        device: "wasm",
+        dtype: "q4f16",
+        progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4f16.onnx")
+      }),
+      900000,
+      "ランドマーク認識CLIPの取得・初期化が15分でタイムアウトしました。"
+    ), {
+      attempts: 2,
+      baseDelayMs: 2000,
+      maxDelayMs: 10000,
+      onRetry: ({ attempt, error }) => progress(onProgress, "landmark-clip-retry",
+        "CLIPモデルの取得に失敗したため再試行します（" + (attempt + 1) + "/2）。"
+        + (error?.message ? " " + error.message : ""))
+    });
+    progress(onProgress, "landmark-clip-ready",
+      "独立ランドマーク認識CLIP Q4F16 / WASMの準備完了。");
+    return classifier;
+  })().catch((error) => {
+    publicLandmarkClassifierPromise = null;
+    throw error;
+  });
+  return publicLandmarkClassifierPromise;
+}
+
+export async function releasePublicLandmarkClassifier() {
+  const promise = publicLandmarkClassifierPromise;
+  publicLandmarkClassifierPromise = null;
+  if (!promise) return;
+  try {
+    const classifier = await promise;
+    await classifier?.dispose?.();
+  } catch {
+    // A failed load has no live pipeline to dispose.
+  }
 }
 
 export function poolDinoVprFeatures(output) {
