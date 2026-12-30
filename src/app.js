@@ -455,11 +455,15 @@ async function prepareOfflineResources() {
     state.preloaded = true;
     state.geoReady = false;
     setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
-    if (status) status.textContent = "準備完了 · モデル約" + assets.modelWeightsEstimateMB
-      + " MB + OCR・地理データ。ブラウザ保存領域 " + (persistent ? "永続化許可あり" : "ブラウザ設定に依存") + "。";
+    const cachedCoordinates = Number(assets.coordinateCacheStats?.total) || 0;
+    if (status) status.textContent = "準備完了 · AIモデル約" + assets.modelWeightsEstimateMB
+      + " MB + OCR・地理データ + 全国GPS座標特徴 " + cachedCoordinates.toLocaleString()
+      + "件。ブラウザ保存領域 " + (persistent ? "永続化許可あり" : "ブラウザ設定に依存") + "。";
     setProgress(100, "初回ダウンロード完了。次回からAIモデルは端末内キャッシュを利用します。",
       "モデル重み概算 " + assets.modelWeightsEstimateMB + " MB · GPSギャラリー "
-      + assets.galleryEntries.toLocaleString() + "点 · OCR 日本語/英語 · " + formatBytes(addedBytes) + " 保存");
+      + assets.galleryEntries.toLocaleString() + "点 · 座標特徴 "
+      + cachedCoordinates.toLocaleString() + "件を保存 · OCR 日本語/英語 · "
+      + formatBytes(addedBytes) + " 保存");
     toast("初回AI・地理データの準備が完了しました。");
   } catch (error) {
     const message = error?.message || String(error);
