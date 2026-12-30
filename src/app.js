@@ -1249,7 +1249,7 @@ async function compareLandmarks() {
         if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
           setProgress(93, info.message || "市区町村データを照合中…");
         }
-      }, { maxSeeds: 5, separationMeters: 5000, fallbackRadiusMeters: 1800 });
+      }, { maxSeeds: 3, separationMeters: 5000, fallbackRadiusMeters: 1800 });
       const municipalPhotos = await searchMunicipalStreetImages(
         state.analysis.canvas,
         regionalReport,
@@ -1259,7 +1259,7 @@ async function compareLandmarks() {
             setProgress(96, info.message || "交差点付近の公開参照画像を照合中…");
           }
         },
-        { maxIntersections: 20, separationMeters: 180, useDino: true }
+        { maxIntersections: 6, separationMeters: 180, useDino: true }
       );
       const combinedStreetPhotos = new Map();
       for (const photo of [...(evidence.streetView || []), ...municipalPhotos]) {
