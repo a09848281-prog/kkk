@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f8fc">
   <meta name="description" content="写真・イラストを端末内で解析し、日本全国の位置候補をGeoCLIP・DINOv2・CLIPランドマーク認識・公開地理データで追加検証する研究用Webアプリ。">
-  <meta name="referrer" content="no-referrer">
+  <meta name="referrer" content="origin">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.16.0">
+  <link rel="stylesheet" href="./styles.css?v=0.17.0">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin="" onerror="this.onerror=null;this.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';"></script>
-  <script type="module" src="./src/app.js?v=0.16.0"></script>
+  <script type="module" src="./src/app.js?v=0.17.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,14 +19,14 @@
       <span class="brand-mark">NG</span>
       <span><strong>NOVA GEO</strong><small>INTELLIGENCE · BROWSER LAB</small></span>
     </a>
-    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.16.0</span></div>
+    <div class="top-meta"><span class="status-dot"></span><span id="runtimeStatus">WASM環境を確認中</span><span class="version">v0.17.0</span></div>
   </header>
 
   <main class="layout">
     <section class="intro">
       <div class="eyebrow">CLIENT-SIDE VISUAL RESEARCH</div>
       <h1>写真の特徴を、<span>ブラウザ内で解析。</span></h1>
-      <p>GeoCLIPで日本の陸地内を全国・地域・詳細の順に探索し、DINOv2局所パッチ、公開画像、OCR、道路・建物、国土地理院DEMで候補を多面的に確認します。</p>
+      <p>ランドマーク認識と一般の街並み推定を分けて解析。AI候補を公開道路写真・地名・地図情報で照合し、未確認の候補は「未検証」と明示します。</p>
       <div class="privacy-note"><span aria-hidden="true">🔒</span><span><b>ローカル処理</b> — 写真本体は外部送信しません。OCR検索語をWikimedia Commonsへ、上位候補座標をOpenStreetMapとKartaViewへ照会します。</span></div>
     </section>
 
@@ -102,13 +102,18 @@
         <div class="model-size"><strong>GeoCLIP 約190 MB ＋ DINOv2 約17 MB</strong><small>商用利用を想定し、CC BY-NCライセンスのStreetCLIPは解析経路から除外しています。公開データは提供元の利用条件・帰属表示に従います。</small></div>
       </div>
       <p class="microcopy">商用利用を想定した通常モードでは、非商用限定のStreetCLIPモデルを使用しません。高精度化はGeoCLIP・DINOv2・公開地理データ・参照画像の独立照合で行います。</p>
+      <div class="setup-card">
+        <div><b>最初に一括ダウンロード（推奨）</b><small>GeoCLIP・DINOv2・ランドマークCLIP・日本全国データ・日本語/英語OCRを端末へ保存します。モデル重みは概算約400 MB、保存上限の目安は1 GBです。</small></div>
+        <button class="button secondary" id="preloadButton" type="button">初回データをまとめてダウンロード</button>
+        <small id="preloadStatus" class="setup-status">未準備 · 初回だけ通信します。モデル取得後は端末内キャッシュを優先します。</small>
+      </div>
       <div class="button-row">
-        <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む（約190 MB）</button>
+        <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPだけ読み込む（約190 MB）</button>
         <button class="button primary" id="compareButton" type="button" disabled>日本国内で位置を推定</button>
       </div>
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
-      <p class="disclaimer">GeoCLIPの順位とStreetCLIPの都道府県スコアは候補の相対評価であり、成功確率ではありません。StreetCLIPの県予測だけでGeoCLIP候補を削除せず、追加探索に利用します。300 mの探索間隔は測位精度を意味しません。推定座標は撮影GPSを保証しません。</p>
+      <p class="disclaimer">GeoCLIPの順位・CLIPの一致スコアは確率や測位精度ではありません。公開道路写真などの独立した照合根拠がない候補は「未検証」です。市区町村の逆ジオコードが取れない場合、座標だけを表示します。300 mの探索間隔も精度を意味しません。</p>
     </section>
 
     <section class="panel landmark-recognition-panel" id="landmarkRecognitionPanel">
@@ -184,13 +189,14 @@
 
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">06</span><h2>日本国内GPS候補マップ</h2></div>
-        <span class="subtle">日本国内の陸地GPS候補</span>
+        <div><span class="step">06</span><h2>日本国内の位置候補マップ</h2></div>
+        <span class="subtle">番号は候補一覧と同じ</span>
       </div>
-      <div id="map" role="application" aria-label="GeoCLIPが推定した日本国内GPS候補地図"></div>
+      <p id="mapStatus" class="map-status" role="status" aria-live="polite">地図タイルを読み込んでいます…</p>
+      <div id="map" role="application" aria-label="日本国内の推定候補地図"></div>
       <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP GEOCLIP PREDICTION</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
       <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図右上のレイヤー切替で国土地理院の航空写真も表示できます。地図・航空写真は候補の手動確認用で、実際の撮影地点を保証するものではありません。</span></div>
-      <p class="microcopy">マーカーはGeoCLIPのGPS座標モデルが算出した上位候補です。GPSメタデータがない場合は推定として扱ってください。</p>
+      <p class="microcopy">地図の番号は候補一覧と連動します。初期表示では候補全体が見える縮尺に調整し、候補を選ぶとその地点へ拡大します。地図タイルはオンライン取得です。</p>
     </section>
 
     <footer class="footer">
