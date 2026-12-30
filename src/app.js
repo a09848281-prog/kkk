@@ -312,6 +312,7 @@ async function runOrb() {
     if (token !== state.selectionToken) return;
     state.analysis = analysis;
     const result = await runOrbDetection(analysis.canvas, (message) => {
+      if (token !== state.selectionToken) return;
       if (message.startsWith("OpenCV")) setProgress(8, message);
       else if (message.includes("初期化完了")) setProgress(55, message);
       else if (message.includes("変換中")) setProgress(68, message);
@@ -319,6 +320,7 @@ async function runOrb() {
       else if (message.includes("代替")) setProgress(85, message);
       setMetric("opencvStatus", message);
     });
+    if (token !== state.selectionToken) return;
     if (result.fallback) {
       setProgress(100, "代替エンジンで特徴点解析が完了しました。",
         "OpenCV: " + (result.warning || "利用不可") + " · BRIEF descriptor: " + formatBytes(result.descriptors?.byteLength || 0));
