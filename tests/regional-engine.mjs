@@ -11,7 +11,9 @@ import {
   extractRegionalFeatures,
   extractVisualClues,
   summarizeRegionalReport,
-  attachRegionalStreetEvidence
+  attachRegionalStreetEvidence,
+  selectIntersectionReferenceTargets,
+  searchMunicipalStreetImages
 } from "../src/regional-engine.js";
 
 let checks = 0;
@@ -213,6 +215,40 @@ test("report summary aggregates regional counts", () => {
     municipalities: 2, roads: 10, buildings: 12, intersections: 8, pois: 14, truncated: true
   });
 });
+test("intersection reference targets are selected with priority for mapped traffic features", () => {
+  const regions = [{
+    features: { intersections: [
+      { id: "plain", lat: 35.6800, lon: 139.7600, roadCount: 3 },
+      { id: "signal", lat: 35.6810, lon: 139.7610, roadCount: 3, trafficSignal: true },
+      { id: "far", lat: 35.7200, lon: 139.8000, roadCount: 4, crossing: true }
+    ] }
+  }];
+  const targets = selectIntersectionReferenceTargets(regions, 5, 180);
+  assert.equal(targets.length, 2);
+  assert.equal(targets[0].id, "signal");
+  assert.equal(targets[1].id, "far");
+});
+test("intersection reference target search enforces its maximum request budget", () => {
+  const intersections = Array.from({ length: 60 }, (_, index) => ({
+    id: "j" + index, lat: 30 + index * 0.01, lon: 130, roadCount: 3
+  }));
+  const targets = selectIntersectionReferenceTargets([{ features: { intersections } }], 100, 0);
+  assert.equal(targets.length, 40);
+});
+test("municipal photo search exits without a canvas or intersections", async () => {
+  assert.deepEqual(await searchMunicipalStreetImages(null, { regions: [] }), []);
+  assert.deepEqual(await searchMunicipalStreetImages(
+    { width: 1, height: 1 }, { regions: [{ features: { intersections: [] } }] }
+  ), []);
+});
+test("regional report keeps complete and incomplete map coverage distinct", () => {
+  const summary = summarizeRegionalReport([
+    { features: { counts: { roads: 1, buildings: 2, intersections: 3, pois: 4 }, truncated: true } }
+  ]);
+  assert.equal(summary.truncated, true);
+  assert.equal(summary.municipalities, 1);
+});
+
 test("KartaView latitude/longitude fields are linked to their nearest intersection", () => {
   const report = {
     regions: [{
