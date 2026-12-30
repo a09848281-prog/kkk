@@ -65,6 +65,8 @@ assert.match(osint, /KARTAVIEW_PHOTO_API/);
 assert.match(osint, /searchKartaViewImages/);
 assert.match(osint, /rankKartaViewMatches/);
 assert.match(osint, /filterOcrWords/);
+assert.match(osint, /consensusOcrWords/);
+assert.match(osint, /createOcrContrastCanvas/);
 assert.match(osint, /measureImageTextSignal/);
 assert.match(osint, /geoclipImageSimilarity/);
 assert.match(osint, /dinoImageSimilarity/);
