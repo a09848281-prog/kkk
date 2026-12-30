@@ -1465,6 +1465,12 @@ async function initMap() {
     "国土地理院・航空写真": gsiPhotoLayer,
     "OpenStreetMap": osmLayer
   }, null, { collapsed: true }).addTo(map);
+  map.on("baselayerchange", (event) => {
+    if (event.layer === gsiPhotoLayer && map.getZoom() < 14) {
+      map.setZoom(14, { animate: false });
+      if (mapStatus) mapStatus.textContent = "航空写真はズーム14以上で表示します。";
+    }
+  });
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
 
   state.map = map;
