@@ -31,6 +31,8 @@ This matrix distinguishes code that actually executes in the current browser bui
 | Failure isolation | Regional lookup warnings do not discard GeoCLIP candidates | Active |
 | API key-free default | Public endpoints and public weights without a user API key | Active where provider permits; not unlimited or SLA-backed |
 
+| Real-model validation | Chromium workflow runs actual CLIP Q4 inference on the unlabeled Tokyo Tower SVG fixture | Active test; passed one fixture (Tokyo Tower ranked first, illustration score 0.6630); not a general accuracy claim |
+
 ## Candidate technologies not yet wired into this release
 
 The following were discussed as future options. They are intentionally not marked complete.
