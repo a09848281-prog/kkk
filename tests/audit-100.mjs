@@ -183,7 +183,7 @@ verify(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel 
 verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5).length >= 17, "catalog has expanded Japanese landmark anchors");
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
 verify(ai.includes("zero-shot-image-classification"), "CLIP inference pipeline is declared in the AI engine");
-verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
+verify(ai.includes('dtype: "q4"'), "CLIP model loader uses CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
 verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 315'), "landmark recognition reports combined image and text weights");
 verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 315'), "AI module uses the combined Q4 image and text model size");
