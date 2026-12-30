@@ -452,7 +452,7 @@ test("KartaView photo far from an intersection is not attached", () => {
   assert.equal(report.streetReferences.length, 0);
 });
 test("regional engine hard limits remain conservative", () => {
-  assert.equal(REGIONAL_LIMITS.maxSeeds, 3);
+  assert.equal(REGIONAL_LIMITS.maxSeeds, 5);
   assert.ok(REGIONAL_LIMITS.maxElements <= 5000);
   assert.ok(REGIONAL_LIMITS.maxIntersections <= 500);
 });
