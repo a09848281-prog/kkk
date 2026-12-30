@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createPrefectureCoverageGrid } from "../src/landmark-engine.js?v=0.18.0";
+import { createPrefectureCoverageGrid } from "../src/landmark-engine.js?v=0.19.0";
 
 const geojson = JSON.parse(await readFile(new URL("../data/japan-land.json", import.meta.url), "utf8"));
 assert.equal(geojson.type, "FeatureCollection");
