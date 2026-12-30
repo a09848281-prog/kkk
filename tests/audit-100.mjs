@@ -91,7 +91,7 @@ const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
   "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
-  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","measureImageTextSignal","geoclipImageSimilarity","dinoImageSimilarity","reverseBestIndex"
+  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","consensusOcrWords","createOcrContrastCanvas","measureImageTextSignal","geoclipImageSimilarity","dinoImageSimilarity","reverseBestIndex"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
@@ -141,6 +141,8 @@ verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to 
 verify(ai.includes("selectSpatiallyDistinct(coarse, 14"), "coarse-to-regional seed count is bounded");
 verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed count is bounded");
 verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
+verify(osint.includes("confidence of at least 75"), "OCR requires a strict confidence threshold");
+verify(osint.includes("both independent OCR views"), "OCR requires agreement across two image views");
 verify(osint.includes("geoclipImageSimilarity >= 0.84"), "street imagery requires high GeoCLIP similarity");
 verify(osint.includes("dinoImageSimilarity >= 0.78"), "street imagery requires independent DINOv2 similarity");
 verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
