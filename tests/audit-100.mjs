@@ -193,6 +193,7 @@ verify(app.includes("investigateJapanRegions"), "application invokes municipal i
 verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
 verify(app.includes("maxSeeds: 5") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified");
 verify(app.includes("searchMunicipalStreetImages"), "application searches reference photos around municipal intersections");
+verify(regional.includes('referrerPolicy: "origin"'), "public Nominatim receives only the identifying site origin");
 verify(app.includes("regionalStrongMatches"), "application displays independent high-consistency street image matches");
 verify(app.includes("image-normalizer.js?v=0.16.0"), "updated image normalizer cache key is refreshed");
 verify(app.includes("metadata.js?v=0.16.0"), "updated metadata parser cache key is refreshed");
