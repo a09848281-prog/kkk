@@ -32,6 +32,16 @@ const FIELDS = [
   ["GPS日時", ["GPSDateStamp", "GPSTimeStamp"]]
 ];
 
+function withTimeout(promise, milliseconds, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 function firstValue(source, keys) {
   for (const key of keys) {
     const value = source?.[key];
@@ -82,7 +92,8 @@ export async function parsePhotoMetadata(file) {
     "https://unpkg.com/exifr@7.1.3/dist/full.esm.mjs"
   ]) {
     try {
-      module = await import(source);
+      module = await withTimeout(import(source), 30_000,
+        "EXIFライブラリの取得が30秒でタイムアウトしました。");
       break;
     } catch (error) {
       importError = error;
@@ -91,8 +102,10 @@ export async function parsePhotoMetadata(file) {
   if (!module) throw new Error("EXIF解析ライブラリを取得できませんでした: " + (importError?.message || "CDN error"));
   const exifr = module.default || module;
   const [parsed, gps] = await Promise.all([
-    exifr.parse(file, true).catch(() => undefined),
-    exifr.gps(file).catch(() => undefined)
+    withTimeout(Promise.resolve().then(() => exifr.parse(file, true)), 20_000,
+      "EXIFタグ解析が20秒でタイムアウトしました。").catch(() => undefined),
+    withTimeout(Promise.resolve().then(() => exifr.gps(file)), 20_000,
+      "GPSタグ解析が20秒でタイムアウトしました。").catch(() => undefined)
   ]);
   const source = parsed && typeof parsed === "object" ? parsed : {};
   const rows = [];
