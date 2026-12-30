@@ -161,8 +161,11 @@ for (const token of [
 ]) verify(regional.includes(token), "regional engine includes " + token);
 verify(existsSync(resolve(root, "src/landmark-recognition.js")), "independent landmark recognizer exists");
 verify(existsSync(resolve(root, "tests/landmark-recognition.mjs")), "landmark recognizer regression tests exist");
+verify(ai.includes("Xenova/clip-vit-base-patch32"), "AI engine selects CLIP ViT-B/32 weights");
+verify(ai.includes("zero-shot-image-classification"), "AI engine uses zero-shot image classification");
+verify(ai.includes('dtype: "q4"'), "AI engine selects CPU-compatible Q4 weights");
 for (const token of [
-  "Xenova/clip-vit-base-patch32","zero-shot-image-classification","q4",
+  "Xenova/clip-vit-base-patch32","q4",
   "loadPublicLandmarkClassifier","releasePublicLandmarkClassifier","hypothesis_template",
   "LANDMARK_PROMPT_MODES","photograph","illustration","buildLandmarkCandidates",
   "combineLandmarkPromptResults","recognizePublicLandmarks","withRecognitionTimeout",
@@ -179,6 +182,7 @@ verify(workflows.includes("node --check src/landmark-recognition.js"), "CI valid
 verify(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel lattice/i.test(item.visualPrompt || "")), "Tokyo Tower has a descriptive visual prompt");
 verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5).length >= 17, "catalog has expanded Japanese landmark anchors");
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
+verify(ai.includes("zero-shot-image-classification"), "CLIP inference pipeline is declared in the AI engine");
 verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
 verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "landmark recognition reports combined image and text weights");
