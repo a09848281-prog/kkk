@@ -28,6 +28,7 @@ Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 - Individual private residences, owners and residential address-level candidates are not displayed. Building data is presented as aggregated morphology/context.
 - Regional investigation failures are isolated: the GeoCLIP ranking remains available if Nominatim/Overpass is blocked or unavailable.
 - OSM and Nominatim are public services, not unlimited free compute APIs. Respect service policies, rate limits, caching, attribution and availability. The app does not use an API key, but it still depends on external networks and provider capacity.
+- The public Nominatim requests are serialized and cached; they send only the application origin as the identifying Referer, not the full page URL. The public service is not an unlimited production geocoder; follow its current policy and use a contracted or self-hosted service for scale.
 
 ## Commercial-use status and accuracy
 
