@@ -1083,59 +1083,200 @@ function topIndices(scores, count) {
   return indices.slice(0, count);
 }
 
+
+const COORDINATE_EMBEDDING_DB = "nova-geo-coordinate-embeddings-v1";
+const COORDINATE_EMBEDDING_STORE = "location-vectors";
+const COORDINATE_EMBEDDING_MODEL_VERSION = "geoclip-large-patch14-v1";
+
+function coordinateEmbeddingKey(point) {
+  return COORDINATE_EMBEDDING_MODEL_VERSION + ":"
+    + Number(point.lat).toFixed(5) + "," + Number(point.lon).toFixed(5);
+}
+
+let coordinateEmbeddingDbPromise;
+function openCoordinateEmbeddingDb() {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (coordinateEmbeddingDbPromise) return coordinateEmbeddingDbPromise;
+  coordinateEmbeddingDbPromise = new Promise((resolve) => {
+    let request;
+    try {
+      request = indexedDB.open(COORDINATE_EMBEDDING_DB, 1);
+    } catch {
+      coordinateEmbeddingDbPromise = null;
+      resolve(null);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(COORDINATE_EMBEDDING_STORE)) {
+        db.createObjectStore(COORDINATE_EMBEDDING_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => {
+      coordinateEmbeddingDbPromise = null;
+      resolve(null);
+    };
+    request.onblocked = () => {
+      coordinateEmbeddingDbPromise = null;
+      resolve(null);
+    };
+  });
+  return coordinateEmbeddingDbPromise;
+}
+
+async function readCoordinateEmbeddingBatch(db, coordinates) {
+  const result = new Map();
+  if (!db || !coordinates.length) return result;
+  return new Promise((resolve) => {
+    let transaction;
+    try {
+      transaction = db.transaction(COORDINATE_EMBEDDING_STORE, "readonly");
+      const store = transaction.objectStore(COORDINATE_EMBEDDING_STORE);
+      for (const point of coordinates) {
+        const key = coordinateEmbeddingKey(point);
+        const request = store.get(key);
+        request.onsuccess = () => {
+          const value = request.result;
+          if (value instanceof Float32Array && value.length > 0) result.set(key, value);
+        };
+      }
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => resolve(result);
+      transaction.onabort = () => resolve(result);
+    } catch {
+      resolve(result);
+    }
+  });
+}
+
+async function writeCoordinateEmbeddingBatch(db, records) {
+  if (!db || !records.length) return false;
+  return new Promise((resolve) => {
+    try {
+      const transaction = db.transaction(COORDINATE_EMBEDDING_STORE, "readwrite");
+      const store = transaction.objectStore(COORDINATE_EMBEDDING_STORE);
+      for (const record of records) store.put(record.embedding, record.key);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => resolve(false);
+      transaction.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function getOrComputeCoordinateEmbeddings(models, coordinates, phase) {
+  const db = await openCoordinateEmbeddingDb();
+  const embeddings = await readCoordinateEmbeddingBatch(db, coordinates);
+  const missing = coordinates.filter((point) => !embeddings.has(coordinateEmbeddingKey(point)));
+  let computedCount = 0;
+
+  if (missing.length) {
+    const flat = new Float32Array(missing.length * 2);
+    for (let index = 0; index < missing.length; index++) {
+      flat[index * 2] = missing[index].lat;
+      flat[index * 2 + 1] = missing[index].lon;
+    }
+    const tensor = new models.Tensor("float32", flat, [missing.length, 2]);
+    let output;
+    try {
+      output = await withTimeout(models.locationModel({ location: tensor }), 120000,
+        "GeoCLIPの座標特徴計算が120秒でタイムアウトしました。");
+    } catch (error) {
+      throw new Error("GeoCLIP座標モデルの" + phase + "に失敗しました: "
+        + (error?.message || String(error)));
+    }
+    const rows = normalizedRows(output?.location_embeds, missing.length);
+    const records = [];
+    for (let index = 0; index < missing.length; index++) {
+      const offset = index * rows.columns;
+      const vector = Float32Array.from(rows.data.subarray(offset, offset + rows.columns));
+      if (vector.some((value) => !Number.isFinite(value))) {
+        throw new Error("GeoCLIP座標埋め込みに不正値があります。");
+      }
+      const key = coordinateEmbeddingKey(missing[index]);
+      embeddings.set(key, vector);
+      records.push({ key, embedding: vector });
+    }
+    // Quota/private-mode failures only disable the optimization; scoring remains valid.
+    await writeCoordinateEmbeddingBatch(db, records);
+    computedCount = missing.length;
+  }
+
+  return {
+    embeddings,
+    cacheHits: coordinates.length - computedCount,
+    computedCount
+  };
+}
+
+async function precomputeCoordinateEmbeddings(models, coordinates, onProgress = () => {}) {
+  const batchSize = getCoordinateBatchSize();
+  let cached = 0, computed = 0;
+  for (let start = 0; start < coordinates.length; start += batchSize) {
+    const chunk = coordinates.slice(start, Math.min(start + batchSize, coordinates.length));
+    const result = await getOrComputeCoordinateEmbeddings(models, chunk, "初回事前計算");
+    cached += result.cacheHits;
+    computed += result.computedCount;
+    const completed = Math.min(start + chunk.length, coordinates.length);
+    progress(onProgress, "coordinate-cache",
+      "日本全国GPS候補の座標特徴を保存中… " + completed.toLocaleString()
+        + " / " + coordinates.length.toLocaleString(),
+      { index: completed, count: coordinates.length, progress: 35 + completed / Math.max(1, coordinates.length) * 15,
+        cached, computed });
+    await delay(0);
+  }
+  return { total: coordinates.length, cached, computed };
+}
+
 async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan) {
   const ranked = [];
   if (!coordinates.length) return ranked;
   const batchSize = getCoordinateBatchSize();
+  let totalCacheHits = 0;
+  let totalComputed = 0;
+
   for (let start = 0; start < coordinates.length; start += batchSize) {
     const chunk = coordinates.slice(start, Math.min(start + batchSize, coordinates.length));
-    const flat = new Float32Array(chunk.length * 2);
-    for (let i = 0; i < chunk.length; i++) {
-      flat[i * 2] = chunk[i].lat;
-      flat[i * 2 + 1] = chunk[i].lon;
-    }
-    const tensor = new models.Tensor("float32", flat, [chunk.length, 2]);
-    let output;
-    try {
-      output = await withTimeout(models.locationModel({ location: tensor }), 120000,
-        "GeoCLIPの日本国内候補計算が120秒でタイムアウトしました。");
-    } catch (error) {
-      throw new Error("GeoCLIP座標モデルの" + phase + "に失敗しました（"
-        + start + " / " + coordinates.length + "）: " + (error?.message || String(error)));
-    }
-    const rows = normalizedRows(output?.location_embeds, chunk.length);
-    if (rows.columns !== imageVector.length) {
-      throw new Error("GeoCLIP画像・座標特徴の次元が一致しません: image="
-        + imageVector.length + ", location=" + rows.columns);
-    }
-    for (let i = 0; i < chunk.length; i++) {
-      const offset = i * rows.columns;
+    const result = await getOrComputeCoordinateEmbeddings(models, chunk, phase);
+    totalCacheHits += result.cacheHits;
+    totalComputed += result.computedCount;
+
+    for (const point of chunk) {
+      const vector = result.embeddings.get(coordinateEmbeddingKey(point));
+      if (!vector || vector.length !== imageVector.length) {
+        throw new Error("GeoCLIP保存済み座標特徴の次元が画像特徴と一致しません。");
+      }
       let dot = 0, normSquared = 0;
-      for (let j = 0; j < rows.columns; j++) {
-        const value = Number(rows.data[offset + j]);
+      for (let index = 0; index < vector.length; index++) {
+        const value = Number(vector[index]);
         if (!Number.isFinite(value)) throw new Error("GeoCLIP座標埋め込みに不正値があります。");
-        dot += imageVector[j] * value;
+        dot += imageVector[index] * value;
         normSquared += value * value;
       }
       if (normSquared < 1e-12) throw new Error("GeoCLIP座標埋め込みがゼロです。");
       ranked.push({
-        lat: chunk[i].lat,
-        lon: chunk[i].lon,
-        stage: chunk[i].stage || phase,
+        lat: point.lat,
+        lon: point.lon,
+        stage: point.stage || phase,
         score: (dot / Math.sqrt(normSquared)) * LOGIT_SCALE
       });
     }
+
     const completed = Math.min(start + chunk.length, coordinates.length);
     const percent = progressStart + completed / coordinates.length * progressSpan;
     progress(onProgress, "matching",
-      phase + " · 日本国内 " + completed.toLocaleString() + " / " + coordinates.length.toLocaleString(),
-      { index: completed, count: coordinates.length, progress: percent, phase });
+      phase + " · 日本国内 " + completed.toLocaleString() + " / "
+        + coordinates.length.toLocaleString() + " · キャッシュ " + totalCacheHits.toLocaleString()
+        + " / 新規計算 " + totalComputed.toLocaleString(),
+      { index: completed, count: coordinates.length, progress: percent, phase,
+        cacheHits: totalCacheHits, computed: totalComputed });
     await delay(0);
   }
   ranked.sort((a, b) => b.score - a.score);
   return ranked;
 }
-
 function selectSpatiallyDistinct(ranked, limit, minDistanceKm) {
   const selected = [];
   for (const item of ranked) {
