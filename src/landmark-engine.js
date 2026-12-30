@@ -70,7 +70,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.14.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.16.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
