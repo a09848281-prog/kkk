@@ -92,7 +92,7 @@ const requiredOsintTokens = [
   "recognizeSceneText","extractOcrSearchPhrases","searchCommonsImages",
   "rankCommonsVisualMatches","matchBinaryDescriptors","inspectCandidateMaps",
   "summarizeOsmFeatures","parseOptionalCoordinate","commons.wikimedia.org","overpass-api.de",
-  "eng+jpn","FAST + BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","consensusOcrWords","createOcrContrastCanvas","measureImageTextSignal","geoclipImageSimilarity","dinoImageSimilarity","dinoPatch","geometricConsistency","sampleTerrainProfiles","reverseBestIndex"
+  "eng+jpn","FAST+BRIEF","KARTAVIEW_PHOTO_API","parseKartaViewPhotos","searchKartaViewImages","rankKartaViewMatches","filterOcrWords","consensusOcrWords","createOcrContrastCanvas","measureImageTextSignal","geoclipImageSimilarity","dinoImageSimilarity","dinoPatch","geometricConsistency","sampleTerrainProfiles","reverseBestIndex"
 ];
 for (const token of requiredOsintTokens) verify(osint.includes(token), "OSINT engine includes " + token);
 
