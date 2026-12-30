@@ -770,6 +770,8 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
     options.maxIntersections,
     options.separationMeters
   );
+  report.streetImageSearchTargets = targets.length;
+  report.streetImagePhotos = 0;
   if (!targets.length) return [];
   const endpoint = "https://api.kartaview.org/2.0/photo/";
   const existingIds = new Set((Array.isArray(options.existingPhotos) ? options.existingPhotos : [])
@@ -830,6 +832,7 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
   }
 
   const photos = [...collected.values()].slice(0, 48);
+  report.streetImagePhotos = photos.length;
   if (!photos.length) return [];
   try {
     return await rankKartaViewMatches(canvas, photos, onProgress, { useDino: options.useDino !== false });
