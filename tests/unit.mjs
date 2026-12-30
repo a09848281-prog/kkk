@@ -20,6 +20,7 @@ import {
 import {
   extractOcrSearchPhrases,
   filterOcrWords,
+  consensusOcrWords,
   measureImageTextSignal,
   matchBinaryDescriptors,
   summarizeOsmFeatures,
@@ -239,6 +240,28 @@ check("DINOv2 patch descriptors are mean-pooled and L2-normalized", () => {
   assert.equal(pooled.length, 2);
   assert.ok(Math.abs(pooled[0] - Math.SQRT1_2) < 1e-6);
   assert.ok(Math.abs(pooled[1] - Math.SQRT1_2) < 1e-6);
+});
+check("OCR consensus retains only words repeated in both independent image views", () => {
+  const result = consensusOcrWords(
+    [
+      { text: "東京駅", confidence: 96 },
+      { text: "架空の文字", confidence: 99 },
+      { text: "SHIBUYA", confidence: 90 }
+    ],
+    [
+      { text: "東京駅", confidence: 91 },
+      { text: "別の誤読", confidence: 98 },
+      { text: "SHIBUYA", confidence: 87 }
+    ]
+  );
+  assert.deepEqual(result.map((word) => word.text), ["東京駅", "SHIBUYA"]);
+});
+check("OCR consensus returns no words when views disagree", () => {
+  const result = consensusOcrWords(
+    [{ text: "東京駅", confidence: 98 }],
+    [{ text: "架空看板", confidence: 98 }]
+  );
+  assert.deepEqual(result, []);
 });
 check("OCR word filter rejects low-confidence hallucinations and symbol noise", () => {
   const words = filterOcrWords([
