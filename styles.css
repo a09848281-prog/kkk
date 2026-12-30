@@ -79,7 +79,7 @@
 @media(max-width:780px){.regional-grid{grid-template-columns:1fr}.regional-grid>.evidence-box:last-child{grid-column:auto}.regional-list{max-height:360px}}
 
 
-/* v0.17.0 independent landmark recognition */
+/* v0.18.0 independent landmark recognition */
 .landmark-recognition-panel{margin-top:16px}
 .landmark-recognition-summary{margin:12px 0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#f8faff;color:#46536a;font-size:11px;line-height:1.7}
 .landmark-recognition-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -91,7 +91,7 @@
 @media(max-width:780px){.landmark-recognition-results{grid-template-columns:1fr}}
 
 
-/* v0.17.0: first-run data preparation and evidence-aware candidate cards */
+/* v0.18.0: first-run data preparation and evidence-aware candidate cards */
 .setup-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;margin:14px 0 12px;padding:14px;border:1px solid #dce5f2;border-radius:12px;background:#f8faff}
 .setup-card>div{display:flex;flex-direction:column;gap:5px}
 .setup-card b{font-size:13px;color:#24334b}
