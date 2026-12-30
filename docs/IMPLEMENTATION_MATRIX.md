@@ -16,7 +16,7 @@ This matrix distinguishes code that actually executes in the current browser bui
 | OCR | Tesseract.js Japanese/English, original + Otsu consensus | Active; OCR is corroboration, not location proof |
 | Public image search | Wikimedia Commons metadata/search | Active; limited search and per-file license |
 | Street-level reference images | KartaView public photo metadata + local visual comparison | Active where coverage/CORS allow |
-| Intersection-level reference search | Up to 20 separated mapped public intersections, rate-limited KartaView searches, GeoCLIP + DINOv2/FAST-BRIEF reranking, strict strong-match evidence | Active with bounded query budget; no full-city imagery coverage guarantee |
+| Intersection-level reference search | Up to 20 geographically distributed mapped public intersections, rate-limited KartaView searches, up to 48 images reranked, GeoCLIP + DINOv2/FAST-BRIEF independent geometry gates for a separate strong-match list | Active with bounded query budget; no full-city imagery coverage guarantee or calibrated probability |
 | Map feature lookup | OpenStreetMap Overpass | Active for queried candidate neighborhoods |
 | Terrain context | GSI elevation profile | Active as displayed context; not automatic image-to-DEM registration |
 | Municipal reverse geocoding | Nominatim, serialized requests and localStorage cache | Active; public service policy/coverage constraints |
