@@ -23,6 +23,14 @@ assert.ok(japanLand.features.length >= 40);
 assert.ok(existsSync(".github/workflows/pages.yml"));
 assert.ok(landmarks.length >= 5);
 assert.equal(new Set(landmarks.map((item) => item.id)).size, landmarks.length);
+assert.ok(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel lattice/i.test(item.visualPrompt || "")));
+const japanLandmarks = landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5);
+assert.ok(japanLandmarks.length >= 17, "Expected at least 17 Japanese landmark anchors");
+assert.ok(japanLandmarks.every((item) => typeof item.visualPrompt === "string" && item.visualPrompt.length >= 20));
+assert.ok(landmarks.some((item) => item.id === "fukuoka-tower"));
+assert.ok(landmarks.some((item) => item.id === "sapporo-tv-tower"));
+assert.ok(landmarks.some((item) => item.id === "kyoto-tower"));
+
 
 for (const item of landmarks) {
   assert.ok(typeof item.name === "string" && item.name.length > 0);
