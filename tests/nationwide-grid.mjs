@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createPrefectureCoverageGrid } from "../src/landmark-engine.js?v=0.17.0";
+import { createPrefectureCoverageGrid } from "../src/landmark-engine.js?v=0.18.0";
 
 const polygon = {
   prefectureName: "テスト県",
