@@ -1,4 +1,4 @@
-# NOVA GEO INTELLIGENCE v0.10.0
+# NOVA GEO INTELLIGENCE v0.11.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
