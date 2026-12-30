@@ -1,4 +1,5 @@
 import { fetchJsonWithRetry } from "./network.js?v=0.15.0";
+import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.14.0";
 
 export const REGIONAL_ENGINE_VERSION = "0.15.0";
 export const REGIONAL_LIMITS = Object.freeze({
@@ -741,6 +742,111 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
   report.warnings.push("個人宅の特定を避けるため、住宅建物の個別住所・所有者・特定候補の提示は行わず、建物は集計と景観特徴として扱います。");
   report.status = report.warnings.some((warning) => /取得|上限|境界/.test(warning)) ? "partial" : "complete";
   return report;
+}
+
+function selectIntersectionReferenceTargets(regions, limit = 20, separationMeters = 180) {
+  const source = (regions || []).flatMap((region) =>
+    (region.features?.intersections || []).map((item) => ({ ...item, regionName: region.displayName }))
+  );
+  source.sort((a, b) =>
+    Number(Boolean(b.trafficSignal)) - Number(Boolean(a.trafficSignal))
+    || Number(Boolean(b.crossing)) - Number(Boolean(a.crossing))
+    || (Number(b.roadCount) || 0) - (Number(a.roadCount) || 0)
+  );
+  const selected = [];
+  for (const item of source) {
+    if (!isValidJapanSeed(item)) continue;
+    if (selected.some((existing) => haversineMeters(existing, item) < separationMeters)) continue;
+    selected.push(item);
+    if (selected.length >= Math.round(clamp(limit, 1, 40, 20))) break;
+  }
+  return selected;
+}
+
+export async function searchMunicipalStreetImages(canvas, report, onProgress = () => {}, options = {}) {
+  if (!canvas || !Array.isArray(report?.regions) || !report.regions.length) return [];
+  const targets = selectIntersectionReferenceTargets(
+    report.regions,
+    options.maxIntersections,
+    options.separationMeters
+  );
+  if (!targets.length) return [];
+  const endpoint = "https://api.kartaview.org/2.0/photo/";
+  const collected = new Map(
+    (Array.isArray(options.existingPhotos) ? options.existingPhotos : [])
+      .filter((photo) => photo?.id)
+      .map((photo) => [String(photo.id), photo])
+  );
+  let requestIndex = 0;
+  let lastRequestAt = 0;
+
+  // Requests are deliberately serialized and spaced to avoid bursts at a public API.
+  for (const target of targets) {
+    const waitMs = Math.max(0, 1050 - (Date.now() - lastRequestAt));
+    if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    requestIndex++;
+    onProgress({
+      status: "regional-street-search",
+      message: "市区町村の交差点候補に近い公開道路写真を検索中… "
+        + requestIndex + " / " + targets.length
+    });
+    const params = new URLSearchParams({
+      lat: Number(target.lat).toFixed(6),
+      lng: Number(target.lon).toFixed(6),
+      zoomLevel: "20",
+      radius: "120",
+      join: "sequence",
+      orderBy: "id",
+      orderDirection: "desc"
+    });
+    try {
+      lastRequestAt = Date.now();
+      const payload = await fetchJsonWithRetry(endpoint + "?" + params.toString(), {
+        mode: "cors",
+        headers: { Accept: "application/json" },
+        cache: "no-cache"
+      }, {
+        attempts: 2,
+        timeoutMs: 18000,
+        baseDelayMs: 700,
+        maxDelayMs: 2500
+      });
+      const photos = parseKartaViewPhotos(payload, {
+        id: target.id,
+        lat: target.lat,
+        lon: target.lon,
+        geoRank: requestIndex
+      }, 3);
+      for (const photo of photos) {
+        if (!collected.has(String(photo.id))) collected.set(String(photo.id), photo);
+      }
+    } catch (error) {
+      onProgress({
+        status: "regional-street-warning",
+        message: "交差点 " + target.id + " の参照画像を取得できません: "
+          + (error?.message || String(error))
+      });
+    }
+  }
+
+  const photos = [...collected.values()].slice(0, 48);
+  if (!photos.length) return [];
+  try {
+    return await rankKartaViewMatches(canvas, photos, onProgress, { useDino: options.useDino !== false });
+  } catch (error) {
+    onProgress({
+      status: "regional-street-warning",
+      message: "交差点参照画像の視覚比較を利用できません: " + (error?.message || String(error))
+    });
+    return photos.map((photo) => ({
+      ...photo,
+      visualMatches: null,
+      visualSimilarity: null,
+      geoclipImageSimilarity: null,
+      dinoImageSimilarity: null,
+      visualError: error?.message || String(error)
+    }));
+  }
 }
 
 export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMeters = REGIONAL_LIMITS.referenceLinkDistanceMeters) {
