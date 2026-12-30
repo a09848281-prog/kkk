@@ -333,27 +333,63 @@ export function dinoPatchFeaturesFromTensor(output) {
   }
   const withoutCls = Math.round(Math.sqrt(tokenRows - 1)) ** 2 === tokenRows - 1;
   const startRow = withoutCls ? 1 : 0;
-  const rows = tokenRows - startRow;
-  const gridSize = Math.round(Math.sqrt(rows));
-  if (gridSize * gridSize !== rows) {
-    throw new Error("DINOv2パッチ数が正方格子ではありません: " + rows);
+  const tokenCount = tokenRows - startRow;
+  const sourceGrid = Math.round(Math.sqrt(tokenCount));
+  if (sourceGrid * sourceGrid !== tokenCount) {
+    throw new Error("DINOv2パッチ数が正方格子ではありません: " + tokenCount);
   }
-  const features = new Float32Array(rows * columns);
-  for (let row = 0; row < rows; row++) {
+
+  const normalized = new Float32Array(tokenCount * columns);
+  for (let row = 0; row < tokenCount; row++) {
     const sourceOffset = (row + startRow) * columns;
     const targetOffset = row * columns;
     let normSquared = 0;
     for (let column = 0; column < columns; column++) {
       const value = Number(data[sourceOffset + column]);
       if (!Number.isFinite(value)) throw new Error("DINOv2局所特徴に不正な数値があります。");
-      features[targetOffset + column] = value;
+      normalized[targetOffset + column] = value;
       normSquared += value * value;
     }
     const norm = Math.sqrt(normSquared);
-    if (norm < 1e-12) continue;
-    for (let column = 0; column < columns; column++) features[targetOffset + column] /= norm;
+    if (norm > 1e-12) {
+      for (let column = 0; column < columns; column++) normalized[targetOffset + column] /= norm;
+    }
   }
-  return { features, rows, columns, gridSize };
+
+  // Compress high-resolution patch grids to at most 8x8 by averaging
+  // neighboring normalized patches. This reduces pairwise matching cost
+  // by 16x for a 16x16 DINOv2 grid on mobile CPUs.
+  const targetGrid = sourceGrid > 8 && sourceGrid % 8 === 0 ? 8 : sourceGrid;
+  if (targetGrid === sourceGrid) {
+    return { features: normalized, rows: tokenCount, columns, gridSize: sourceGrid };
+  }
+  const factor = sourceGrid / targetGrid;
+  const rows = targetGrid * targetGrid;
+  const features = new Float32Array(rows * columns);
+  for (let y = 0; y < targetGrid; y++) {
+    for (let x = 0; x < targetGrid; x++) {
+      const targetOffset = (y * targetGrid + x) * columns;
+      let normSquared = 0;
+      for (let dy = 0; dy < factor; dy++) {
+        for (let dx = 0; dx < factor; dx++) {
+          const sourceRow = (y * factor + dy) * sourceGrid + (x * factor + dx);
+          const sourceOffset = sourceRow * columns;
+          for (let column = 0; column < columns; column++) {
+            features[targetOffset + column] += normalized[sourceOffset + column] / (factor * factor);
+          }
+        }
+      }
+      for (let column = 0; column < columns; column++) {
+        const value = features[targetOffset + column];
+        normSquared += value * value;
+      }
+      const norm = Math.sqrt(normSquared);
+      if (norm > 1e-12) {
+        for (let column = 0; column < columns; column++) features[targetOffset + column] /= norm;
+      }
+    }
+  }
+  return { features, rows, columns, gridSize: targetGrid };
 }
 
 function medianNumber(values) {
