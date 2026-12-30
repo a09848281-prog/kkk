@@ -198,6 +198,19 @@ test("missing building heights are null, not zero", () => {
   assert.equal(result.buildings[0].height, null);
   assert.equal(result.buildings[0].levels, null);
 });
+test("building type and colour aggregates include records beyond displayed detail cap", () => {
+  const elements = Array.from({ length: 510 }, (_, index) => ({
+    type: "way", id: index + 1, center: { lat: 35, lon: 139 },
+    tags: { building: index % 2 ? "house" : "apartments", "building:colour": index % 2 ? "red" : "white" }
+  }));
+  const result = extractRegionalFeatures(elements);
+  assert.equal(result.buildings.length, 500);
+  assert.equal(result.counts.buildings, 510);
+  assert.equal(result.buildingTypeCounts.house, 255);
+  assert.equal(result.buildingTypeCounts.apartments, 255);
+  assert.equal(result.buildingColourCounts.red, 255);
+  assert.equal(result.buildingDetailsTruncated, true);
+});
 test("building and road feature counts are separated from public facilities", () => {
   const result = extractRegionalFeatures([
     { type: "way", id: 1, center: { lat: 35, lon: 139 }, nodes: [1, 2], geometry: [{ lat: 35, lon: 139 }, { lat: 35.1, lon: 139.1 }], tags: { highway: "residential" } },
