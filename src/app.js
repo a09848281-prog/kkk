@@ -667,7 +667,8 @@ function renderPublicLandmarkRecognition(report) {
     "国内ランドマーク候補 " + report.topJapanLandmarks.length + "件",
     "比較ラベル " + (report.scoredLabelCount || "—") + "件",
     "写真・イラスト両方式で上位一致 " + (best?.crossPromptAgreement ? "あり" : "なし"),
-    best ? "最上位 " + best.name : ""
+    "全比較クラス中の最上位 " + (best?.winsOverall ? "はい" : "いいえ"),
+    best ? "国内候補 " + best.name : ""
   ].filter(Boolean).join(" · ");
   summary.append(summaryText);
 
@@ -701,6 +702,13 @@ function renderPublicLandmarkRecognition(report) {
       sourceLink.rel = "noopener noreferrer";
       sourceLink.textContent = "ランドマーク情報の参照元";
       card.append(sourceLink);
+    }
+    if (item.requiresReview) {
+      const caution = document.createElement("small");
+      caution.textContent = item.winsOverall
+        ? "写真・イラスト両方での上位一致が弱いため要確認です。"
+        : "海外ランドマークまたは一般物体クラスが上位です。国内候補は断定できません。";
+      card.append(caution);
     }
     resultsNode.append(card);
   }
