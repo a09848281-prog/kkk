@@ -117,6 +117,20 @@ test("foreign landmark wins remain visible as distractors but are not returned a
   assert.ok(report.topJapanLandmarks.every((item) => item.inJapan));
 });
 
+test("a stronger generic or foreign class marks the Japanese landmark as ambiguous", () => {
+  const candidates = buildLandmarkCandidates([tokyoTower, eiffel]);
+  const towerLabel = candidates.find((item) => item.id === "tokyo-tower").label;
+  const eiffelLabel = candidates.find((item) => item.id === "eiffel").label;
+  const report = combineLandmarkPromptResults(
+    candidates,
+    [{ label: eiffelLabel, score: 0.85 }, { label: towerLabel, score: 0.64 }],
+    [{ label: eiffelLabel, score: 0.78 }, { label: towerLabel, score: 0.60 }]
+  );
+  assert.equal(report.bestJapanLandmark.id, "tokyo-tower");
+  assert.equal(report.bestJapanLandmark.winsOverall, false);
+  assert.equal(report.bestJapanLandmark.requiresReview, true);
+  assert.equal(report.overallTop.id, "eiffel");
+});
 test("generic negative classes can outrank a weak landmark without becoming a location result", () => {
   const candidates = buildLandmarkCandidates([tokyoTower]);
   const towerLabel = candidates.find((item) => item.id === "tokyo-tower").label;
