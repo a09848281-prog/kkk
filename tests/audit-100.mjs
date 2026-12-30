@@ -162,12 +162,15 @@ for (const token of [
 verify(existsSync(resolve(root, "src/landmark-recognition.js")), "independent landmark recognizer exists");
 verify(existsSync(resolve(root, "tests/landmark-recognition.mjs")), "landmark recognizer regression tests exist");
 for (const token of [
-  "Xenova/clip-vit-base-patch32","zero-shot-image-classification","q4",
+  "Xenova/clip-vit-base-patch32","hypothesis_template","q4",
   "loadPublicLandmarkClassifier","releasePublicLandmarkClassifier","hypothesis_template",
   "LANDMARK_PROMPT_MODES","photograph","illustration","buildLandmarkCandidates",
   "combineLandmarkPromptResults","recognizePublicLandmarks","withRecognitionTimeout",
   "crossPromptAgreement","topJapanLandmarks","topOutsideOrGeneric"
 ]) verify(landmarkRecognition.includes(token), "landmark recognition includes " + token);
+verify(ai.includes("zero-shot-image-classification"), "AI engine loads the CLIP zero-shot image classification pipeline");
+verify(ai.includes('dtype: "q4"') && ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4"), "AI engine uses the Q4 CPU model and correct weight budget");
+verify(landmarkRecognition.includes("estimatedModelWeightsMB = 189.4"), "recognition report exposes the integrated Q4 model size");
 verify(app.includes("recognizePublicLandmarks"), "app runs independent visual landmark recognition");
 verify(app.includes("renderPublicLandmarkRecognition"), "app displays independent landmark results");
 verify(app.includes("__NOVA_GEO_QA_HOOKS__"), "app supports deterministic QA classifier injection");
