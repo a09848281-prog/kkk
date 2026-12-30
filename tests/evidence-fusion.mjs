@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.17.0";
-import { fuseLocationEvidence } from "../src/osint-engine.js?v=0.17.0";
+import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.18.0";
+import { fuseLocationEvidence } from "../src/osint-engine.js?v=0.18.0";
 
 const report = {
   regions: [{
