@@ -14,6 +14,8 @@ import {
   rawImageFromCanvas,
   assessPhotoInformation,
   poolDinoVprFeatures,
+  dinoPatchFeaturesFromTensor,
+  matchDinoPatchFeatures,
   normalizeStreetClipPredictions,
   findJapanPrefecture,
   createPrefectureCoverageGrid,
@@ -21,6 +23,7 @@ import {
   isJapanLandCoordinate,
   createJapanRefinementGrid
 } from "../src/landmark-engine.js";
+import { parseGsiElevation, makeTerrainSampleCoordinates } from "../src/terrain-engine.js";
 import {
   extractOcrSearchPhrases,
   filterOcrWords,
@@ -245,6 +248,43 @@ check("DINOv2 patch descriptors are mean-pooled and L2-normalized", () => {
   assert.ok(Math.abs(pooled[0] - Math.SQRT1_2) < 1e-6);
   assert.ok(Math.abs(pooled[1] - Math.SQRT1_2) < 1e-6);
 });
+check("DINOv2 local patch tensor removes CLS and normalizes each patch", () => {
+  const values = [99, 99, 99, 99, 99, 99, 99, 99];
+  for (let i = 0; i < 16; i++) {
+    const row = new Array(16).fill(0);
+    row[i] = 1;
+    values.push(...row);
+  }
+  const patches = dinoPatchFeaturesFromTensor({ dims: [1, 17, 16], data: new Float32Array(values) });
+  assert.equal(patches.rows, 16);
+  assert.equal(patches.gridSize, 4);
+  assert.equal(patches.columns, 16);
+  assert.equal(patches.features.length, 256);
+});
+check("DINOv2 mutual patch matcher keeps spatially consistent correspondence", () => {
+  const features = new Float32Array(16 * 16);
+  for (let i = 0; i < 16; i++) features[i * 16 + i] = 1;
+  const input = { features, rows: 16, columns: 16, gridSize: 4 };
+  const result = matchDinoPatchFeatures(input, input);
+  assert.equal(result.matches, 16);
+  assert.equal(result.inliers, 16);
+  assert.equal(result.coverage, 1);
+  assert.equal(result.geometricConsistency, 1);
+});
+check("GSI elevation parser accepts valid DEM data and rejects no-data values", () => {
+  assert.deepEqual(parseGsiElevation({ elevation: "42.7", hsrc: "5m（レーザ）" }),
+    { elevation: 42.7, source: "5m（レーザ）" });
+  assert.equal(parseGsiElevation({ elevation: "-----", hsrc: "-----" }), null);
+});
+check("GSI terrain sampler creates center and four cardinal samples", () => {
+  const points = makeTerrainSampleCoordinates(35, 139, 220);
+  assert.equal(points.length, 5);
+  assert.equal(points[0].label, "中心");
+  assert.ok(points[1].lat > 35);
+  assert.ok(points[2].lon > 139);
+  assert.ok(points[3].lat < 35);
+  assert.ok(points[4].lon < 139);
+});
 check("OCR consensus retains only words repeated in both independent image views", () => {
   const result = consensusOcrWords(
     [
@@ -302,6 +342,24 @@ check("FAST-BRIEF descriptor matcher recognizes identical binary features", () =
   assert.equal(score.matches, 2);
   assert.equal(score.similarity, 100);
 });
+check("FAST-BRIEF removes mutual matches with inconsistent image displacement", () => {
+  const descriptors = new Uint8Array(128);
+  descriptors.fill(255, 32, 64);
+  descriptors.fill(85, 64, 96);
+  descriptors.fill(170, 96, 128);
+  const points = [
+    { x: 0.1, y: 0.1 }, { x: 0.4, y: 0.1 },
+    { x: 0.1, y: 0.4 }, { x: 0.4, y: 0.4 }
+  ];
+  const query = { descriptors, descriptorRows: 4, descriptorColumns: 32, keypoints: points };
+  const reference = {
+    descriptors, descriptorRows: 4, descriptorColumns: 32,
+    keypoints: [...points.slice(0, 3), { x: 0.95, y: 0.95 }]
+  };
+  const result = matchBinaryDescriptors(query, reference);
+  assert.equal(result.rawMatches, 4);
+  assert.ok(result.geometricInliers < result.rawMatches);
+});
 check("Evidence fusion promotes a candidate with a geotagged visual match", () => {
   const candidates = [
     { id: "a", lat: 36, lon: 140, geoRank: 1 },
@@ -335,8 +393,8 @@ check("KartaView evidence requires ORB, GeoCLIP and DINOv2 image agreement", () 
   });
   assert.equal(ranked[0].id, "street-b");
   assert.equal(ranked[0].evidence.streetVisualMatches, 1);
-  assert.equal(ranked[0].evidence.streetViewPoints, 5);
-  assert.equal(ranked[0].evidenceStrength, "追加根拠あり");
+  assert.equal(ranked[0].evidence.streetViewPoints, 8);
+  assert.equal(ranked[0].evidenceStrength, "独立根拠で補強");
 });
 
 check("Evidence fusion preserves GeoCLIP order without corroborating evidence", () => {
