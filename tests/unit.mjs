@@ -261,6 +261,15 @@ check("DINOv2 local patch tensor removes CLS and normalizes each patch", () => {
   assert.equal(patches.columns, 16);
   assert.equal(patches.features.length, 256);
 });
+check("DINOv2 16x16 patches are reduced to an 8x8 mobile matching grid", () => {
+  const data = new Float32Array(257 * 8);
+  data.fill(77, 0, 8);
+  for (let row = 0; row < 256; row++) data[(row + 1) * 8 + (row % 8)] = 1;
+  const patches = dinoPatchFeaturesFromTensor({ dims: [1, 257, 8], data });
+  assert.equal(patches.rows, 64);
+  assert.equal(patches.gridSize, 8);
+  assert.equal(patches.columns, 8);
+});
 check("DINOv2 mutual patch matcher keeps spatially consistent correspondence", () => {
   const features = new Float32Array(16 * 16);
   for (let i = 0; i < 16; i++) features[i * 16 + i] = 1;
