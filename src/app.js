@@ -1080,7 +1080,9 @@ async function compareLandmarks() {
     // The separate CLIP head recognizes named landmarks from the image itself.
     // It never rewrites GeoCLIP coordinates or claims the landmark anchor is the camera position.
     try {
-      const qaClassifier = typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
+      const isLocalQaHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+      const qaClassifier = isLocalQaHost
+        && typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
         ? window.__NOVA_GEO_QA_HOOKS__.landmarkClassifier : undefined;
       const recognition = await recognizePublicLandmarks(
         state.analysis.canvas,
