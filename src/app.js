@@ -1213,11 +1213,12 @@ async function compareLandmarks() {
 
     // Search municipal OSM features after the initial independent AI candidates
     // are available. Errors here must never discard the primary GeoCLIP ranking.
+    let regionalReport = null;
     try {
       setProgress(92, "⑥ 市区町村・交差点・道路・公共施設を追加調査中…",
         "GeoCLIP上位10候補から離れた最大5地点を選び、別地域も再検証します。");
       await yieldToBrowser();
-      let regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 10), (info) => {
+      regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 10), (info) => {
         if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
           setProgress(93, info.message || "市区町村データを照合中…");
         }
@@ -1246,6 +1247,7 @@ async function compareLandmarks() {
     } catch (regionalError) {
       const message = regionalError?.message || String(regionalError);
       state.regionalEvidence = { status: "error", regions: [], summary: {}, warnings: [message] };
+      regionalReport = state.regionalEvidence;
       renderRegionalInvestigation(state.regionalEvidence);
       evidence.warnings ||= [];
       evidence.warnings.push("市区町村の追加調査: " + message);
