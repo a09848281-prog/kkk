@@ -1,8 +1,8 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.10.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.10.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.10.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.10.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.10.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.11.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.11.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.11.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.11.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.11.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
