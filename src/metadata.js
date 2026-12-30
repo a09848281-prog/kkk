@@ -84,6 +84,25 @@ function isValidCoordinate(latitude, longitude) {
     && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
 }
 
+export async function preloadMetadataLibrary() {
+  const sources = [
+    EXIFR_URL,
+    "https://unpkg.com/exifr@7.1.3/dist/full.esm.mjs"
+  ];
+  const errors = [];
+  for (const source of sources) {
+    try {
+      const module = await withTimeout(import(source), 30000,
+        "EXIFライブラリの取得が30秒でタイムアウトしました。");
+      if (!(module.default || module)) throw new Error("EXIFライブラリが空です。");
+      return { loaded: true, source: new URL(source).host };
+    } catch (error) {
+      errors.push(new URL(source).host + ": " + (error?.message || String(error)));
+    }
+  }
+  throw new Error("EXIFライブラリを事前取得できませんでした: " + errors.join(" / "));
+}
+
 export async function parsePhotoMetadata(file) {
   let module;
   let importError;
