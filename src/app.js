@@ -1094,9 +1094,11 @@ async function compareLandmarks() {
         },
         qaClassifier ? { classifier: qaClassifier } : {}
       );
+      if (predictionToken !== state.selectionToken) return;
       state.landmarkRecognition = recognition;
       renderPublicLandmarkRecognition(recognition);
     } catch (landmarkError) {
+      if (predictionToken !== state.selectionToken) return;
       state.landmarkRecognition = {
         status: "error",
         warnings: ["独立ランドマーク認識を利用できません: " + (landmarkError?.message || String(landmarkError))]
