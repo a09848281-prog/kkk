@@ -1499,35 +1499,72 @@ export async function releaseDinoVprModel() {
  */
 export async function preloadAllModelsAndData(onProgress = () => {}) {
   const startedAt = Date.now();
-  const report = (stage, progressValue, message) => onProgress({
+  const report = (stage, progressValue, message, extra = {}) => onProgress({
     status: "preload",
     stage,
     progress: progressValue,
-    message
+    message,
+    ...extra
   });
 
   report("GeoCLIP", 2, "GeoCLIP位置推定モデルを取得中（約190 MB）…");
-  await loadGeoClipModels((info) => onProgress({ ...info, preloadStage: "GeoCLIP" }));
-  await releaseGeoClipModels();
+  const geoModels = await loadGeoClipModels((info) => onProgress({
+    ...info,
+    status: "preload-model",
+    preloadStage: "GeoCLIP"
+  }));
 
-  report("地理データ", 36, "日本全国の陸地境界と10万地点ギャラリーを保存中…");
-  const [gallery, polygons] = await Promise.all([
-    loadCoordinateGallery(),
-    loadJapanLandGeometry()
-  ]);
+  let gallery = [];
+  let polygons = [];
+  let japanCoordinates = [];
+  let coordinateCacheStats = { total: 0, cached: 0, computed: 0 };
+  try {
+    report("地理データ", 30, "日本全国の陸地境界と10万地点ギャラリーを保存中…");
+    [gallery, polygons] = await Promise.all([
+      loadCoordinateGallery(),
+      loadJapanLandGeometry()
+    ]);
+    japanCoordinates = await filterJapanGallery(gallery, polygons, (info) => {
+      const fraction = Number(info.index) / Math.max(1, Number(info.count));
+      report("日本全国候補", 32 + fraction * 3,
+        info.message || "日本の陸地内候補を整理中…");
+    });
 
-  report("DINOv2", 52, "街並みの局所特徴照合モデルを取得中（約15 MB）…");
+    report("座標特徴の事前計算", 36,
+      "日本全国 " + japanCoordinates.length.toLocaleString()
+        + "地点のGeoCLIP座標特徴を端末へ保存中。次回から再計算を減らします。");
+    coordinateCacheStats = await precomputeCoordinateEmbeddings(
+      geoModels,
+      japanCoordinates,
+      (info) => report(
+        "座標特徴の事前計算",
+        Number.isFinite(info.progress) ? Math.min(51, info.progress) : 36,
+        info.message || "座標特徴を保存中…",
+        { cached: info.cached, computed: info.computed }
+      )
+    );
+  } finally {
+    await releaseGeoClipModels();
+  }
+
+  report("DINOv2", 54, "街並みの局所特徴照合モデルを取得中（約15 MB）…");
   await loadDinoVprModel((info) => onProgress({ ...info, preloadStage: "DINOv2" }));
   await releaseDinoVprModel();
 
-  report("ランドマークCLIP", 68, "独立ランドマーク認識モデルを取得中（約190 MB）…");
+  report("ランドマークCLIP", 70, "独立ランドマーク認識モデルを取得中（約190 MB）…");
   await loadPublicLandmarkClassifier((info) => onProgress({ ...info, preloadStage: "ランドマークCLIP" }));
   await releasePublicLandmarkClassifier();
 
-  report("完了", 100, "AIモデルと全国位置データの初回ダウンロードが完了しました。");
+  report("完了", 100, "AIモデル・OCR・全国位置データ・座標特徴の初回準備が完了しました。", {
+    coordinateEmbeddings: coordinateCacheStats.total,
+    cachedCoordinateEmbeddings: coordinateCacheStats.cached,
+    computedCoordinateEmbeddings: coordinateCacheStats.computed
+  });
   return {
     galleryEntries: gallery.length,
+    japanGalleryEntries: japanCoordinates.length,
     landPolygonCount: polygons.length,
+    coordinateCacheStats,
     modelWeightsEstimateMB: Math.round((MODEL_WEIGHT_ESTIMATE_MB
       + 15 + PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB) * 10) / 10,
     elapsedMs: Date.now() - startedAt
