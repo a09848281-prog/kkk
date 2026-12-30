@@ -759,7 +759,10 @@ function renderRegionalInvestigation(report) {
   referencesNode.append(referenceBudget);
   const refs = report.streetReferences || [];
   if (!refs.length) {
-    referencesNode.textContent = "取得した交差点候補に近接する公開道路参照画像はありません。撮影画像がある地域でも、提供範囲・撮影方向・CORS制限により一致画像が得られない場合があります。";
+    const empty = document.createElement("p");
+    empty.className = "regional-note";
+    empty.textContent = "取得した交差点候補に近接する公開道路参照画像はありません。撮影画像がある地域でも、提供範囲・撮影方向・CORS制限により一致画像が得られない場合があります。";
+    referencesNode.append(empty);
   } else {
     for (const item of refs.slice(0, 30)) {
       const card = document.createElement("article");
