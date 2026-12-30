@@ -131,6 +131,8 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
       lon: top.lon,
       sourceUrl: top.sourceUrl || "",
       score: top.score,
+      photographScore: top.photographScore,
+      illustrationScore: top.illustrationScore,
       margin,
       crossPromptAgreement: top.crossPromptAgreement,
       winsOverall,
