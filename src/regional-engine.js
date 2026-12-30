@@ -744,7 +744,7 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
   return report;
 }
 
-function selectIntersectionReferenceTargets(regions, limit = 20, separationMeters = 180) {
+export function selectIntersectionReferenceTargets(regions, limit = 20, separationMeters = 180) {
   const source = (regions || []).flatMap((region) =>
     (region.features?.intersections || []).map((item) => ({ ...item, regionName: region.displayName }))
   );
@@ -772,11 +772,9 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
   );
   if (!targets.length) return [];
   const endpoint = "https://api.kartaview.org/2.0/photo/";
-  const collected = new Map(
-    (Array.isArray(options.existingPhotos) ? options.existingPhotos : [])
-      .filter((photo) => photo?.id)
-      .map((photo) => [String(photo.id), photo])
-  );
+  const existingIds = new Set((Array.isArray(options.existingPhotos) ? options.existingPhotos : [])
+    .filter((photo) => photo?.id).map((photo) => String(photo.id)));
+  const collected = new Map();
   let requestIndex = 0;
   let lastRequestAt = 0;
 
@@ -818,7 +816,9 @@ export async function searchMunicipalStreetImages(canvas, report, onProgress = (
         geoRank: requestIndex
       }, 3);
       for (const photo of photos) {
-        if (!collected.has(String(photo.id))) collected.set(String(photo.id), photo);
+        if (!existingIds.has(String(photo.id)) && !collected.has(String(photo.id))) {
+          collected.set(String(photo.id), photo);
+        }
       }
     } catch (error) {
       onProgress({
