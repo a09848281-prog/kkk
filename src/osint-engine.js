@@ -1,12 +1,14 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.13.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.13.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.14.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.14.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
   loadDinoVprModel,
-  extractDinoVprEmbedding,
+  extractDinoVprAnalysis,
+  matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.13.0";
+} from "./landmark-engine.js?v=0.14.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.14.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -406,12 +408,9 @@ export function matchBinaryDescriptors(query, reference) {
   const rowsB = Number(reference?.descriptorRows) || 0;
   const columns = Math.min(Number(query?.descriptorColumns) || 0, Number(reference?.descriptorColumns) || 0);
   if (!a?.length || !b?.length || rowsA < 2 || rowsB < 2 || columns !== 32) {
-    return { matches: 0, similarity: 0, mutual: true };
+    return { matches: 0, rawMatches: 0, similarity: 0, mutual: true, geometricInliers: 0, geometricConsistency: 0 };
   }
 
-  // Build reference-to-query nearest neighbours first, then require mutual
-  // nearest matching and Lowe's ratio in both directions. This reduces
-  // accidental BRIEF collisions in repetitive foliage, windows and road texture.
   const reverseBestDistance = new Uint16Array(rowsB);
   const reverseBestIndex = new Int32Array(rowsB);
   reverseBestDistance.fill(257);
@@ -428,32 +427,63 @@ export function matchBinaryDescriptors(query, reference) {
   }
 
   const maxDistance = 76;
-  let good = 0;
+  const pairs = [];
   for (let i = 0; i < rowsA; i++) {
     const offsetA = i * columns;
     let best = 257, second = 257, bestIndex = -1;
     for (let j = 0; j < rowsB; j++) {
       const distance = hammingDistance(a, offsetA, b, j * columns, columns);
       if (distance < best) {
-        second = best;
-        best = distance;
-        bestIndex = j;
-      } else if (distance < second) {
-        second = distance;
-      }
+        second = best; best = distance; bestIndex = j;
+      } else if (distance < second) second = distance;
     }
     if (bestIndex >= 0 && best <= maxDistance && best < second * 0.72
       && reverseBestIndex[bestIndex] === i && reverseBestDistance[bestIndex] === best) {
-      good++;
+      pairs.push({ queryIndex: i, referenceIndex: bestIndex });
     }
   }
+
+  const queryPoints = Array.isArray(query?.keypoints) ? query.keypoints : [];
+  const referencePoints = Array.isArray(reference?.keypoints) ? reference.keypoints : [];
+  let geometricInliers = pairs.length;
+  let geometricConsistency = null;
+  if (queryPoints.length >= rowsA && referencePoints.length >= rowsB && pairs.length >= 3) {
+    const dx = [], dy = [];
+    for (const pair of pairs) {
+      const q = queryPoints[pair.queryIndex], r = referencePoints[pair.referenceIndex];
+      if (!Number.isFinite(q?.x) || !Number.isFinite(q?.y)
+        || !Number.isFinite(r?.x) || !Number.isFinite(r?.y)) continue;
+      dx.push(q.x - r.x);
+      dy.push(q.y - r.y);
+    }
+    const median = (values) => {
+      if (!values.length) return 0;
+      const sorted = [...values].sort((x, y) => x - y);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    };
+    const centerX = median(dx), centerY = median(dy);
+    const tolerance = 0.16;
+    let inliers = 0;
+    for (const pair of pairs) {
+      const q = queryPoints[pair.queryIndex], r = referencePoints[pair.referenceIndex];
+      if (!Number.isFinite(q?.x) || !Number.isFinite(q?.y)
+        || !Number.isFinite(r?.x) || !Number.isFinite(r?.y)) continue;
+      if (Math.hypot((q.x - r.x) - centerX, (q.y - r.y) - centerY) <= tolerance) inliers++;
+    }
+    geometricInliers = inliers;
+    geometricConsistency = Number((inliers / Math.max(1, pairs.length)).toFixed(3));
+  }
+
   return {
-    matches: good,
-    similarity: Number((good / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2)),
-    mutual: true
+    matches: geometricInliers,
+    rawMatches: pairs.length,
+    similarity: Number((geometricInliers / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2)),
+    mutual: true,
+    geometricInliers,
+    geometricConsistency
   };
 }
-
 async function canvasFromRemoteImage(url) {
   const blob = await fetchBlobWithRetry(url, { mode: "cors" }, {
     attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800
@@ -473,30 +503,65 @@ async function canvasFromRemoteImage(url) {
   }
 }
 
-export async function rankCommonsVisualMatches(queryCanvas, references, onProgress = () => {}) {
+export async function rankCommonsVisualMatches(queryCanvas, references, onProgress = () => {}, options = {}) {
   if (!queryCanvas || !Array.isArray(references) || !references.length) return references || [];
-  onProgress({ status: "visual-search", message: "FAST + BRIEFで公開参照画像との視覚的な一致を比較中…" });
-  const query = makeFastBriefFallback(queryCanvas, 280);
+  onProgress({ status: "visual-search", message: "FAST+BRIEF・DINOv2局所パッチを使って公開参照画像を照合中…" });
+  const query = makeFastBriefFallback(queryCanvas, 320);
+  let dinoModel = null, dinoQuery = null;
+  if (options.useDino !== false) {
+    try {
+      dinoModel = await loadDinoVprModel((info) => {
+        if (info?.message) onProgress({ status: "visual-search", message: info.message });
+      });
+      dinoQuery = await extractDinoVprAnalysis(dinoModel, queryCanvas);
+    } catch (error) {
+      onProgress({ status: "visual-search-warning", message: "DINOv2の参照画像比較は利用できません。FAST+BRIEFで続行します: " + (error?.message || String(error)) });
+    }
+  }
+
   const ranked = [];
   for (let index = 0; index < references.length; index++) {
     const item = references[index];
     try {
       const canvas = await canvasFromRemoteImage(item.thumbUrl);
-      const reference = makeFastBriefFallback(canvas, 280);
+      const reference = makeFastBriefFallback(canvas, 320);
       const score = matchBinaryDescriptors(query, reference);
-      ranked.push({ ...item, visualMatches: score.matches, visualSimilarity: score.similarity });
+      let dinoImageSimilarity = null, dinoPatch = null;
+      if (dinoModel && dinoQuery) {
+        try {
+          const referenceDino = await extractDinoVprAnalysis(dinoModel, canvas);
+          dinoImageSimilarity = cosineSimilarity(dinoQuery.embedding, referenceDino.embedding);
+          if (dinoQuery.patches && referenceDino.patches) {
+            dinoPatch = matchDinoPatchFeatures(dinoQuery.patches, referenceDino.patches);
+          }
+        } catch (error) {
+          item.dinoError = error?.message || String(error);
+        }
+      }
+      ranked.push({
+        ...item,
+        visualMatches: score.matches,
+        visualRawMatches: score.rawMatches,
+        visualSimilarity: score.similarity,
+        visualGeometricConsistency: score.geometricConsistency,
+        dinoImageSimilarity,
+        dinoPatch
+      });
     } catch (error) {
       ranked.push({ ...item, visualMatches: null, visualSimilarity: null,
         visualError: error?.message || String(error) });
     }
     onProgress({
       status: "visual-search-progress",
-      message: "参照画像の特徴点を照合中… " + (index + 1) + " / " + references.length
+      message: "公開画像の局所特徴を照合中… " + (index + 1) + " / " + references.length
     });
   }
-  return ranked.sort((a, b) => (b.visualMatches ?? -1) - (a.visualMatches ?? -1));
+  return ranked.sort((a, b) =>
+    ((b.dinoPatch?.inliers ?? -1) - (a.dinoPatch?.inliers ?? -1))
+    || ((b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1))
+    || ((b.visualMatches ?? -1) - (a.visualMatches ?? -1))
+  );
 }
-
 function haversineKm(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
@@ -734,7 +799,7 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   if (!queryCanvas || !Array.isArray(photos) || !photos.length) return photos || [];
   const queryDescriptors = makeFastBriefFallback(queryCanvas, 320);
   let geoModels = null, geoQueryVector = null;
-  let dinoModel = null, dinoQueryVector = null;
+  let dinoModel = null, dinoQuery = null;
   const useDino = options.useDino !== false;
 
   try {
@@ -748,9 +813,9 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
       dinoModel = await loadDinoVprModel((info) => {
         if (info?.message) onProgress({ status: "streetview", message: info.message });
       });
-      dinoQueryVector = await extractDinoVprEmbedding(dinoModel, queryCanvas);
+      dinoQuery = await extractDinoVprAnalysis(dinoModel, queryCanvas);
     } catch (error) {
-      onProgress({ status: "streetview-warning", message: "DINOv2画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+      onProgress({ status: "streetview-warning", message: "DINOv2画像・局所パッチ比較は利用できません: " + (error?.message || String(error)) });
     }
   }
 
@@ -770,6 +835,7 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
       const localScore = matchBinaryDescriptors(queryDescriptors, referenceDescriptors);
       let geoclipImageSimilarity = null;
       let dinoImageSimilarity = null;
+      let dinoPatch = null;
       const embeddingErrors = [];
 
       if (geoModels && geoQueryVector) {
@@ -780,10 +846,13 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
           embeddingErrors.push("GeoCLIP: " + (error?.message || String(error)));
         }
       }
-      if (dinoModel && dinoQueryVector) {
+      if (dinoModel && dinoQuery) {
         try {
-          const referenceVector = await extractDinoVprEmbedding(dinoModel, comparisonCanvas);
-          dinoImageSimilarity = cosineSimilarity(dinoQueryVector, referenceVector);
+          const referenceDino = await extractDinoVprAnalysis(dinoModel, comparisonCanvas);
+          dinoImageSimilarity = cosineSimilarity(dinoQuery.embedding, referenceDino.embedding);
+          if (dinoQuery.patches && referenceDino.patches) {
+            dinoPatch = matchDinoPatchFeatures(dinoQuery.patches, referenceDino.patches);
+          }
         } catch (error) {
           embeddingErrors.push("DINOv2: " + (error?.message || String(error)));
         }
@@ -792,9 +861,12 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
       ranked.push({
         ...photo,
         visualMatches: localScore.matches,
+        visualRawMatches: localScore.rawMatches,
         visualSimilarity: localScore.similarity,
+        visualGeometricConsistency: localScore.geometricConsistency,
         geoclipImageSimilarity,
         dinoImageSimilarity,
+        dinoPatch,
         embeddingError: embeddingErrors.join(" / ")
       });
     } catch (error) {
@@ -802,25 +874,27 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
         ...photo,
         visualMatches: null,
         visualSimilarity: null,
+        visualGeometricConsistency: null,
         geoclipImageSimilarity: null,
         dinoImageSimilarity: null,
+        dinoPatch: null,
         visualError: error?.message || String(error)
       });
     }
     onProgress({
       status: "streetview",
-      message: "公開道路画像をORB＋GeoCLIP" + (useDino ? "＋DINOv2" : "") + "で比較中… " + (index + 1) + " / " + photos.length
+      message: "公開道路画像をFAST+BRIEF幾何照合＋GeoCLIP＋DINOv2局所照合中… " + (index + 1) + " / " + photos.length
     });
     await Promise.resolve();
   }
   return ranked.sort((a, b) =>
-    (useDino ? (b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1) : 0)
-      || (b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1)
-      || (b.visualMatches ?? -1) - (a.visualMatches ?? -1)
+    ((b.dinoPatch?.inliers ?? -1) - (a.dinoPatch?.inliers ?? -1))
+      || ((b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1))
+      || ((b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1))
+      || ((b.visualMatches ?? -1) - (a.visualMatches ?? -1))
       || a.distanceMeters - b.distanceMeters
   );
 }
-
 
 export function fuseLocationEvidence(candidates, evidence = {}) {
   const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
@@ -828,25 +902,32 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
   const streetItems = Array.isArray(evidence.streetView) ? evidence.streetView : [];
   const ranked = (candidates || []).map((candidate, index) => {
     const osm = osmItems.find((item) => item.candidateId === candidate.id) || null;
-    const mapNameMatches = Math.min(4, osm?.textMatches?.length || 0);
+    const mapNameMatches = Math.min(3, osm?.textMatches?.length || 0);
     const nearbyCommons = commonsItems.filter((item) => {
-      if (!Number.isFinite(item.latitude) || !Number.isFinite(item.longitude)
-        || !Number.isFinite(item.visualMatches) || item.visualMatches < 2) return false;
+      const strongOrb = Number.isFinite(item.visualMatches) && item.visualMatches >= 4;
+      const strongDino = Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78
+        && Number(item.dinoPatch?.inliers) >= 8 && Number(item.dinoPatch?.coverage) >= 0.2;
+      if (!Number.isFinite(item.latitude) || !Number.isFinite(item.longitude) || (!strongOrb && !strongDino)) return false;
       return haversineKm(candidate.lat, candidate.lon, item.latitude, item.longitude) <= 3;
     });
     const geoGalleryRank = Number(candidate.geoRank) || index + 1;
-    const baseRankPoints = Math.max(0, 11 - geoGalleryRank);
-    const mapNamePoints = mapNameMatches * 5;
-    const commonsGpsPoints = Math.min(2, nearbyCommons.length) * 12;
+    const baseRankPoints = Math.max(0, 11 - geoGalleryRank) * 2;
+    const mapNamePoints = mapNameMatches * 6;
+    const commonsGpsPoints = Math.min(2, nearbyCommons.length) * 10;
     const requireDino = evidence.streetViewDinoEnabled !== false;
-    const streetVisualMatches = streetItems.filter((item) =>
-      item.candidateId === candidate.id
-      && Number.isFinite(item.visualMatches) && item.visualMatches >= 4
-      && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
-      && (!requireDino || (Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78))
-    ).length;
-    // StreetCLIP mode uses ORB+GeoCLIP. Default mode also requires DINOv2.
-    const streetViewPoints = Math.min(2, streetVisualMatches) * 5;
+    const streetVisualMatches = streetItems.filter((item) => {
+      if (item.candidateId !== candidate.id
+        || !Number.isFinite(item.geoclipImageSimilarity) || item.geoclipImageSimilarity < 0.84) return false;
+      if (requireDino && (!Number.isFinite(item.dinoImageSimilarity) || item.dinoImageSimilarity < 0.78)) return false;
+      const orbConsistent = Number(item.visualMatches) >= 4
+        && (item.visualGeometricConsistency === null || item.visualGeometricConsistency === undefined
+          || Number(item.visualGeometricConsistency) >= 0.45);
+      const dinoConsistent = requireDino && Number(item.dinoPatch?.inliers) >= 8
+        && Number(item.dinoPatch?.coverage) >= 0.2
+        && Number(item.dinoPatch?.geometricConsistency) >= 0.45;
+      return orbConsistent || dinoConsistent;
+    }).length;
+    const streetViewPoints = Math.min(2, streetVisualMatches) * 8;
     const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
     return {
       ...candidate,
@@ -872,10 +953,9 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     fusedRank: index + 1,
     geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank,
     evidenceStrength: candidate.evidence.ocrMapNameMatches || candidate.evidence.geotaggedVisualMatches || candidate.evidence.streetVisualMatches
-      ? "追加根拠あり" : "GeoCLIP順位のみ"
+      ? "独立根拠で補強" : "GeoCLIP順位のみ"
   }));
 }
-
 export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
   const result = {
     streetViewDinoEnabled: options.useDinoVpr !== false,
@@ -883,14 +963,18 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
     commons: [],
     osm: [],
     streetView: [],
+    terrain: [],
     warnings: []
   };
 
-  // Only search KartaView metadata in parallel with OCR. Defer the extra
-  // image-model inferences until after OCR/Commons/OSM have released memory.
   const streetSearchTask = searchKartaViewImages(candidates, onProgress).catch((error) => {
     result.warnings.push("KartaView: " + (error?.message || String(error)));
     onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
+    return [];
+  });
+  const terrainTask = sampleTerrainProfiles(candidates, onProgress).catch((error) => {
+    result.warnings.push("国土地理院DEM: " + (error?.message || String(error)));
+    onProgress({ status: "terrain-warning", message: "標高データは利用できません: " + (error?.message || String(error)) });
     return [];
   });
 
@@ -903,7 +987,9 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
 
   try {
     const found = await searchCommonsImages(result.ocr.text, candidates, onProgress);
-    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 6), onProgress);
+    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 5), onProgress, {
+      useDino: options.useDinoVpr !== false
+    });
   } catch (error) {
     result.warnings.push("画像検索: " + (error?.message || String(error)));
   }
@@ -924,9 +1010,11 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
       result.warnings.push("KartaView画像比較: " + (error?.message || String(error)));
       result.streetView = streetPhotos.map((photo) => ({
         ...photo, visualMatches: null, visualSimilarity: null,
-        geoclipImageSimilarity: null, visualError: error?.message || String(error)
+        geoclipImageSimilarity: null, dinoImageSimilarity: null, dinoPatch: null,
+        visualError: error?.message || String(error)
       }));
     }
   }
+  result.terrain = await terrainTask;
   return result;
 }
