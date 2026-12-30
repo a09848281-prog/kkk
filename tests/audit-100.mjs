@@ -250,3 +250,7 @@ verify(existsSync(resolve(root, "package.json")), "project package metadata exis
 
 assert.ok(checks >= 100, "Expected at least 100 distinct audit assertions; got " + checks);
 console.log("NOVA GEO 100-point code audit passed:", checks, "assertions.");
+
+verify(app.includes("trustedKartaViewUrl") && app.includes("item.referenceGps"), "public reference GPS sources are safely linked in results");
+verify(app.includes("usedOsmFallback") && app.includes("cyberjapandata.gsi.go.jp/xyz/seamlessphoto"), "map uses official GSI tiles and automatic OSM fallback");
+verify(app.includes("初期AI候補") && app.includes("最終候補"), "provisional candidates are clearly separated from final evidence ranking");
