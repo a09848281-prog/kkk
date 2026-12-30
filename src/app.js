@@ -1044,7 +1044,22 @@ function renderCandidates(results) {
 
     const preview = document.createElement("div");
     preview.className = "candidate-placeholder";
-    preview.textContent = String(index + 1);
+    if (item.referenceGps && isHttpsUrl(item.referenceThumbUrl)) {
+      const image = document.createElement("img");
+      image.src = item.referenceThumbUrl;
+      image.alt = "";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      image.addEventListener("error", () => {
+        preview.replaceChildren();
+        preview.textContent = String(index + 1);
+        preview.classList.remove("has-image");
+      }, { once: true });
+      preview.classList.add("has-image");
+      preview.append(image);
+    } else {
+      preview.textContent = String(index + 1);
+    }
 
     const info = document.createElement("div");
     const title = document.createElement("b");
@@ -1058,6 +1073,7 @@ function renderCandidates(results) {
     detail.textContent = [
       item.region,
       Number(item.lat).toFixed(5) + ", " + Number(item.lon).toFixed(5),
+      item.referenceGps ? "参照写真のGPS座標（撮影地の確定値ではありません）" : "",
       corroboration
     ].filter(Boolean).join(" · ");
 
@@ -1065,11 +1081,23 @@ function renderCandidates(results) {
     verification.className = "candidate-confidence";
     verification.textContent = item.evidenceStrength || "未検証 — AI類似度の順位のみ";
     info.append(title, detail, verification);
+    const referenceUrl = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
+    if (referenceUrl) {
+      const referenceLink = document.createElement("a");
+      referenceLink.href = referenceUrl;
+      referenceLink.target = "_blank";
+      referenceLink.rel = "noopener noreferrer";
+      referenceLink.textContent = "KartaViewで参照写真を見る ↗";
+      referenceLink.addEventListener("click", (event) => event.stopPropagation());
+      info.append(referenceLink);
+    }
 
     const score = document.createElement("div");
     score.className = "score";
-    score.textContent = item.evidence?.regionalVisualMatches
-      ? "道路写真一致"
+    score.textContent = item.referenceGps
+      ? "GPS付き参照写真"
+      : item.evidence?.regionalVisualMatches
+        ? "道路写真一致"
       : item.evidence?.streetVisualMatches
         ? "参照写真一致"
         : item.evidence?.ocrMapNameMatches >= 2
@@ -1077,8 +1105,10 @@ function renderCandidates(results) {
           : item.evidenceStrength?.startsWith("未検証")
             ? "未検証" : "補助根拠";
     const scoreDetail = document.createElement("small");
-    scoreDetail.textContent = "GeoCLIP #" + (item.geoClipOriginalRank || item.geoRank || index + 1)
-      + (Number.isFinite(item.rankingScore) ? " · 相対値 " + item.rankingScore.toFixed(3) : "");
+    scoreDetail.textContent = item.referenceGps
+      ? "参照写真GPS · 約" + (Number(item.referenceDistanceMeters) || 0) + " m先の交差点"
+      : "GeoCLIP #" + (item.geoClipOriginalRank || item.geoRank || index + 1)
+        + (Number.isFinite(item.rankingScore) ? " · 相対値 " + item.rankingScore.toFixed(3) : "");
     score.append(scoreDetail);
 
     row.append(preview, info, score);
@@ -1095,7 +1125,9 @@ function renderCandidates(results) {
 
 function focusCandidate(item) {
   if (!state.map || !item) return;
-  state.map.setView([item.lat, item.lon], item.geoCandidate ? 11 : Math.max(16, state.map.getZoom()), { animate: true });
+  state.map.setView([item.lat, item.lon],
+    item.referenceGps ? 16 : item.geoCandidate ? 11 : Math.max(16, state.map.getZoom()),
+    { animate: true });
   const marker = state.candidateMarkers.get(item.id);
   if (marker) marker.openPopup();
 }
@@ -1448,11 +1480,18 @@ function updateMap(items) {
       iconAnchor: rank === 1 ? [17, 17] : [14, 14]
     });
 
+    const referencePage = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
+    const locationNote = item.referenceGps
+      ? "この座標は照合したKartaView参照写真のGPS位置です。元画像の撮影位置と同一とは限りません。"
+      : "GeoCLIPの類似度順位であり、撮影GPSや確定地点ではありません。";
     const popup = hasRankedCandidates
-      ? "<b>参考候補 #" + rank + " · " + escapeHtml(item.municipality || item.name || "日本国内候補") + "</b><br>"
+      ? "<b>" + (item.referenceGps ? "公開道路写真の照合地点" : "参考候補 #" + rank)
+        + " · " + escapeHtml(item.municipality || item.name || "日本国内候補") + "</b><br>"
         + escapeHtml(lat.toFixed(5) + ", " + lon.toFixed(5)) + "<br>"
         + escapeHtml(item.evidenceStrength || "未検証 — AI類似度の順位のみ")
-        + "<br><small>GeoCLIPの類似度順位であり、撮影GPSや確定地点ではありません。</small>"
+        + "<br><small>" + escapeHtml(locationNote) + "</small>"
+        + (referencePage ? '<br><a href="' + escapeHtml(referencePage)
+          + '" target="_blank" rel="noopener noreferrer">照合した公開参照写真を開く ↗</a>' : "")
       : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
     const marker = window.L.marker([lat, lon], { icon }).bindPopup(popup);
     marker.addTo(state.markerLayer);
@@ -1518,6 +1557,26 @@ function toggleExifGps() {
   marker.addTo(state.gpsMarkerLayer);
   state.map.setView([gps.latitude, gps.longitude], 17, { animate: true });
   marker.openPopup();
+}
+
+function isHttpsUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function trustedKartaViewUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:"
+      && (url.hostname === "kartaview.org" || url.hostname.endsWith(".kartaview.org"))
+      ? url.href : "";
+  } catch {
+    return "";
+  }
 }
 
 function escapeHtml(value) {
