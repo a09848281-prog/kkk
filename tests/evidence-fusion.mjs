@@ -14,6 +14,9 @@ const report = {
 
 const linked = attachRegionalStreetEvidence(report, [{
   id: "karta-1",
+  pageUrl: "https://kartaview.org/details/123",
+  imageUrl: "https://images.example.org/karta-1.jpg",
+  thumbUrl: "https://images.example.org/karta-1-thumb.jpg",
   latitude: 35.6816,
   longitude: 139.7673,
   geoclipImageSimilarity: 0.91,
@@ -35,8 +38,41 @@ assert.equal(withoutReferences[0].id, "geo-b");
 assert.match(withoutReferences[0].evidenceStrength, /未検証/);
 
 const withReferences = fuseLocationEvidence(candidates, {}, linked);
-assert.equal(withReferences[0].id, "geo-a");
-assert.equal(withReferences[0].evidence.regionalVisualMatches, 1);
-assert.match(withReferences[0].evidenceStrength, /公開道路写真/);
+assert.equal(withReferences[0].id, "karta-reference-karta-1");
+assert.equal(withReferences[0].referenceGps, true);
+assert.equal(withReferences[0].lat, 35.6816);
+assert.equal(withReferences[0].lon, 139.7673);
+assert.equal(withReferences[0].referencePageUrl, "https://kartaview.org/details/123");
+assert.match(withReferences[0].evidenceStrength, /参照写真のGPS地点/);
+const linkedGeo = withReferences.find((item) => item.id === "geo-a");
+assert.equal(linkedGeo.evidence.regionalVisualMatches, 1);
+assert.match(linkedGeo.evidenceStrength, /公開道路写真/);
+assert.equal(withReferences.some((item) => item.id === "geo-b"), true);
 
-console.log("Evidence fusion regression tests passed (candidate association + reranking + unverified labeling).");
+const weakReport = {
+  strongReferenceMatches: [{
+    id: "weak-karta",
+    photoLat: 35.6816,
+    photoLon: 139.7673,
+    candidateId: "geo-a",
+    strongVisualMatch: false
+  }]
+};
+assert.equal(fuseLocationEvidence(candidates, {}, weakReport)
+  .some((item) => item.referenceGps), false,
+  "weak matches must never become GPS reference candidates");
+
+const invalidGpsReport = {
+  strongReferenceMatches: [{
+    id: "invalid-gps",
+    photoLat: 0,
+    photoLon: 0,
+    candidateId: "geo-a",
+    strongVisualMatch: true
+  }]
+};
+assert.equal(fuseLocationEvidence(candidates, {}, invalidGpsReport)
+  .some((item) => item.referenceGps), false,
+  "invalid or out-of-Japan coordinates must be discarded");
+
+console.log("Evidence fusion regression tests passed (GPS photo candidates + candidate association + unverified labeling).");
