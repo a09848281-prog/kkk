@@ -262,7 +262,7 @@ test("visual clue extraction detects a red region without claiming it is a house
   const result = extractVisualClues(canvas);
   assert.ok(result.redRatio > 0);
   assert.ok(result.redRegions.length > 0);
-  assert.match(result.note, /建物と断定しません/);
+  assert.match(result.note, /建物と断定する物体認識ではありません/);
 });
 test("visual clue sampling preserves wide-image aspect ratio", () => {
   const previous = globalThis.OffscreenCanvas;
