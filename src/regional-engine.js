@@ -303,7 +303,7 @@ export function extractRoadIntersections(elements, options = {}) {
     const geometry = Array.isArray(way.geometry) ? way.geometry : [];
     way.nodes.forEach((nodeIdValue, index) => {
       const nodeId = String(nodeIdValue);
-      if (!/^\\d+$/.test(nodeId)) return;
+      if (!/^\d+$/.test(nodeId)) return;
       if (!roadsByNode.has(nodeId)) roadsByNode.set(nodeId, new Map());
       roadsByNode.get(nodeId).set(wayId, {
         id: wayId,
