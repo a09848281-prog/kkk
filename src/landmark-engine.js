@@ -1,4 +1,4 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.14.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.16.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -760,7 +760,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.14.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.16.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
