@@ -607,6 +607,55 @@ export function findJapanPrefecture(latitude, longitude, polygons) {
   return null;
 }
 
+export function createPrefectureCoverageGrid(prefectureNames, polygons, options = {}) {
+  const wanted = new Set((prefectureNames || []).map((name) => String(name || "")).filter(Boolean));
+  if (!wanted.size || !Array.isArray(polygons)) return [];
+  const baseStepKm = Math.max(3, Math.min(20, Number(options.stepKm) || 8));
+  const maxPointsPerPolygon = Math.max(100, Math.min(900, Number(options.maxPointsPerPolygon) || 700));
+  const result = [];
+  const seen = new Set();
+
+  for (const polygon of polygons) {
+    const name = String(polygon?.prefectureName || polygon?.name || "");
+    const bounds = polygon?.bounds;
+    const rings = polygon?.rings || [];
+    if (!wanted.has(name) || !bounds || !rings.length) continue;
+    const midLatitude = (bounds.minLat + bounds.maxLat) / 2;
+    let stepKm = baseStepKm;
+    let latitudeStep = 0, longitudeStep = 0;
+
+    const measureGrid = () => {
+      latitudeStep = stepKm / 111.32;
+      longitudeStep = stepKm / (111.32 * Math.max(0.2, Math.cos(midLatitude * Math.PI / 180)));
+      const rows = Math.floor((bounds.maxLat - bounds.minLat) / latitudeStep) + 1;
+      const columns = Math.floor((bounds.maxLon - bounds.minLon) / longitudeStep) + 1;
+      return rows * columns;
+    };
+    let estimatedPoints = measureGrid();
+    if (estimatedPoints > maxPointsPerPolygon) {
+      stepKm *= Math.sqrt(estimatedPoints / maxPointsPerPolygon);
+      estimatedPoints = measureGrid();
+    }
+    if (!Number.isFinite(estimatedPoints) || estimatedPoints > maxPointsPerPolygon * 1.15) continue;
+
+    for (let latitude = bounds.minLat; latitude <= bounds.maxLat + latitudeStep * 0.25; latitude += latitudeStep) {
+      for (let longitude = bounds.minLon; longitude <= bounds.maxLon + longitudeStep * 0.25; longitude += longitudeStep) {
+        if (!pointInRing(longitude, latitude, rings[0])) continue;
+        let inHole = false;
+        for (let index = 1; index < rings.length; index++) {
+          if (pointInRing(longitude, latitude, rings[index])) { inHole = true; break; }
+        }
+        if (inHole || !isJapanCoordinate(latitude, longitude)) continue;
+        const key = latitude.toFixed(5) + "," + longitude.toFixed(5);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push({ lat: Number(latitude.toFixed(5)), lon: Number(longitude.toFixed(5)), stage: "StreetCLIP地域再探索" });
+      }
+    }
+  }
+  return result;
+}
+
 export function createJapanRefinementGrid(seeds, polygons, options = {}) {
   const radiusKm = Number.isFinite(options.radiusKm) ? options.radiusKm : 4.5;
   const stepKm = Number.isFinite(options.stepKm) ? options.stepKm : 1.5;
@@ -944,28 +993,14 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   const baseMidGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
     radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
   });
-  // StreetCLIP adds regional seeds without discarding nationwide GeoCLIP candidates.
-  const regionalSeeds = [];
-  for (const prediction of streetClipPredictions.slice(0, 3)) {
-    const local = coarse.filter((point) =>
-      findJapanPrefecture(point.lat, point.lon, landPolygons)?.name === prediction.name
-    ).slice(0, 2);
-    if (local.length) regionalSeeds.push(...local);
-    else {
-      const anchor = JAPAN_PREFECTURE_CHOICES.find((item) => item.name === prediction.name);
-      if (anchor && isJapanLandCoordinate(anchor.lat, anchor.lon, landPolygons)) {
-        regionalSeeds.push({
-          lat: anchor.lat, lon: anchor.lon, score: prediction.score,
-          stage: "StreetCLIP地域再探索"
-        });
-      }
-    }
-  }
-  const selectedRegionalSeeds = selectSpatiallyDistinct(regionalSeeds, 6, 2.0);
-  const streetClipGrid = selectedRegionalSeeds.length
-    ? createJapanRefinementGrid(selectedRegionalSeeds, landPolygons, {
-        radiusKm: 15, stepKm: 3, decimals: 5, stage: "StreetCLIP地域再探索"
-      })
+  // Cover the full land polygons of the top predicted prefectures, not only
+  // a radius around each prefectural capital. A per-polygon cap bounds runtime.
+  const streetClipGrid = streetClipPredictions.length
+    ? createPrefectureCoverageGrid(
+        streetClipPredictions.slice(0, 3).map((item) => item.name),
+        landPolygons,
+        { stepKm: 8, maxPointsPerPolygon: 700 }
+      )
     : [];
   const midGridMap = new Map();
   for (const point of [...baseMidGrid, ...streetClipGrid]) {

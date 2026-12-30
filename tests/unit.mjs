@@ -15,6 +15,7 @@ import {
   poolDinoVprFeatures,
   normalizeStreetClipPredictions,
   findJapanPrefecture,
+  createPrefectureCoverageGrid,
   isJapanCoordinate,
   isJapanLandCoordinate,
   createJapanRefinementGrid
@@ -561,5 +562,21 @@ check("Japan prefecture lookup checks polygon bounds and ring", () => {
   }];
   assert.deepEqual(findJapanPrefecture(35.5, 138.5, polygons), { name: "長野県", id: 20 });
   assert.equal(findJapanPrefecture(36.5, 138.5, polygons), null);
+});
+check("StreetCLIP prefecture coverage grid stays inside the selected polygon", () => {
+  const polygons = [{
+    prefectureName: "長野県", prefectureId: 20,
+    bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
+    rings: [[[138,35],[139,35],[139,36],[138,36],[138,35]]]
+  }, {
+    prefectureName: "山梨県", prefectureId: 19,
+    bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
+    rings: [[[138,35],[139,35],[139,36],[138,36],[138,35]]]
+  }];
+  const grid = createPrefectureCoverageGrid(["長野県"], polygons, { stepKm: 20, maxPointsPerPolygon: 100 });
+  assert.ok(grid.length > 0);
+  assert.ok(grid.every((point) => point.stage === "StreetCLIP地域再探索"));
+  assert.ok(grid.every((point) => point.lat >= 35 && point.lat <= 36 && point.lon >= 138 && point.lon <= 139));
+  assert.equal(createPrefectureCoverageGrid(["北海道"], polygons).length, 0);
 });
 console.log("NOVA GEO unit tests passed:", unitChecks.length, "checks.");
