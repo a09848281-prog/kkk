@@ -988,15 +988,77 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
       evidenceStrength
     };
   });
+
+  // A strong local visual+geometric match has its own geotagged reference-photo
+  // coordinate. Keep it as a separate map candidate instead of incorrectly
+  // presenting the original coarse GeoCLIP seed as the photo's location.
+  const strongReferences = Array.isArray(regionalReport?.strongReferenceMatches)
+    ? regionalReport.strongReferenceMatches : [];
+  const referenceCandidates = [];
+  for (const reference of strongReferences) {
+    const latitude = Number(reference.photoLat);
+    const longitude = Number(reference.photoLon);
+    if (reference.strongVisualMatch !== true
+      || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < 20 || latitude > 45.8 || longitude < 122 || longitude > 154.5
+      || !reference.candidateId) continue;
+    const duplicate = referenceCandidates.some((candidate) =>
+      haversineKm(candidate.lat, candidate.lon, latitude, longitude) < 0.08);
+    if (duplicate) continue;
+    const sourceId = String(reference.id || reference.intersectionId || referenceCandidates.length).slice(0, 80);
+    const regionName = String(reference.regionName || "日本国内").slice(0, 100);
+    referenceCandidates.push({
+      id: "karta-reference-" + sourceId,
+      name: "公開道路写真の一致地点",
+      municipality: regionName,
+      region: regionName + " · KartaView公開写真",
+      lat: latitude,
+      lon: longitude,
+      geoCandidate: true,
+      referenceGps: true,
+      referencePhotoId: sourceId,
+      referencePageUrl: String(reference.pageUrl || ""),
+      referenceImageUrl: String(reference.imageUrl || ""),
+      referenceThumbUrl: String(reference.thumbUrl || ""),
+      referenceDistanceMeters: Number.isFinite(reference.distanceMeters)
+        ? Number(reference.distanceMeters) : null,
+      referenceCandidateId: String(reference.candidateId),
+      geoRank: 0,
+      fusedRank: 0,
+      geoClipOriginalRank: null,
+      evidence: {
+        baseGeoCLIPRank: null,
+        ocrMapNameMatches: 0,
+        geotaggedVisualMatches: 0,
+        regionalVisualMatches: 1,
+        baseRankPoints: 0,
+        mapNamePoints: 0,
+        commonsGpsPoints: 0,
+        streetVisualMatches: 0,
+        streetViewPoints: 0,
+        regionalVisualPoints: 72,
+        combinedEvidencePoints: 72
+      },
+      evidenceStrength: "公開道路写真の強い視覚・幾何照合。座標は参照写真のGPS地点で、撮影位置の確定値ではありません。",
+      scoreMeaning: "KartaViewの公開参照画像と視覚・幾何学的一致。GPSは参照写真の地点です。",
+      source: "KartaView"
+    });
+    if (referenceCandidates.length >= 3) break;
+  }
+
+  ranked.push(...referenceCandidates);
   ranked.sort((a, b) => b.evidence.combinedEvidencePoints - a.evidence.combinedEvidencePoints
-    || a.evidence.baseGeoCLIPRank - b.evidence.baseGeoCLIPRank);
+    || (a.evidence.baseGeoCLIPRank ?? Number.MAX_SAFE_INTEGER)
+      - (b.evidence.baseGeoCLIPRank ?? Number.MAX_SAFE_INTEGER));
   return ranked.map((candidate, index) => ({
     ...candidate,
     geoRank: index + 1,
     fusedRank: index + 1,
-    geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank
+    geoClipOriginalRank: candidate.referenceGps
+      ? null : candidate.evidence.baseGeoCLIPRank
   }));
 }
+
 export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
   const result = {
     streetViewDinoEnabled: options.useDinoVpr !== false,
