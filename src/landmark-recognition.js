@@ -238,7 +238,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
     report.modelId = "Xenova/clip-vit-base-patch32";
     report.modelDtype = "q4";
     report.device = "wasm";
-    report.estimatedModelWeightsMB = 312;
+    report.estimatedModelWeightsMB = 189.4;
     report.warnings = [];
     if (report.status !== "complete") {
       report.warnings.push("日本国内ランドマークの上位一致を得られませんでした。GeoCLIPの位置候補はそのまま保持します。");
