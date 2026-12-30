@@ -108,6 +108,16 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 } });
+  await page.addInitScript(() => {
+    window.__NOVA_GEO_QA_HOOKS__ = {
+      landmarkClassifier: async (_image, labels, options) => labels.map((label) => ({
+        label,
+        score: label.includes("Tokyo Tower")
+          ? (options.hypothesis_template.includes("illustration") ? 0.91 : 0.43)
+          : label.includes("Tokyo Skytree") ? 0.18 : 0.01
+      }))
+    };
+  });
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
@@ -162,8 +172,14 @@ try {
   assert.match(firstPrediction, /日本国内候補|周辺/);
   assert.match(firstPrediction, /-?\d+\.\d{5}/);
   assert.match(firstPrediction, /日本国内/);
-
-
+  await page.waitForFunction(() =>
+    document.querySelector("#landmarkRecognitionStatus")?.textContent.includes("独立認識完了")
+    && document.querySelector("#landmarkRecognitionResults")?.textContent.includes("東京タワー"),
+    null, { timeout: 30000 });
+  const landmarkRecognition = await page.locator("#landmarkRecognitionResults").innerText();
+  assert.match(landmarkRecognition, /東京タワー/);
+  assert.match(landmarkRecognition, /イラスト説明文が優勢/);
+  assert.match(landmarkRecognition, /確率や測位誤差ではありません/);
 
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
