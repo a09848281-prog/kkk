@@ -1,9 +1,11 @@
-# NOVA GEO INTELLIGENCE v0.15.0
+# NOVA GEO INTELLIGENCE v0.15.1
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
+v0.15.1 hotfix: refresh all app-entry cache keys and send an origin-only Referer to the public Nominatim reverse-geocoding endpoint. The rest of the v0.15.0 regional investigation feature set is unchanged.
 
-## v0.15.0 municipal and regional investigation
+
+## v0.15.1 municipal and regional investigation
 
 - A new regional investigation stage runs after the initial Japan-only GeoCLIP candidates and independent OCR/reference-image corroboration are available.
 - The top ten GeoCLIP candidates are provided to the regional stage; up to five geographically separated seeds are reverse-geocoded with Nominatim. The spacing reduces the chance that the first high-scoring prefecture monopolizes regional corroboration. Requests are serialized at approximately one request per second and successful results are cached in localStorage for 30 days.
