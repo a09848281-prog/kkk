@@ -162,7 +162,7 @@ for (const token of [
 verify(existsSync(resolve(root, "src/landmark-recognition.js")), "independent landmark recognizer exists");
 verify(existsSync(resolve(root, "tests/landmark-recognition.mjs")), "landmark recognizer regression tests exist");
 for (const token of [
-  "Xenova/clip-vit-base-patch32","zero-shot-image-classification","q4f16",
+  "Xenova/clip-vit-base-patch32","zero-shot-image-classification","q4",
   "loadPublicLandmarkClassifier","releasePublicLandmarkClassifier","hypothesis_template",
   "LANDMARK_PROMPT_MODES","photograph","illustration","buildLandmarkCandidates",
   "combineLandmarkPromptResults","recognizePublicLandmarks","withRecognitionTimeout",
@@ -180,6 +180,9 @@ verify(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel 
 verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5).length >= 17, "catalog has expanded Japanese landmark anchors");
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
 verify(landmarkRecognition.includes('dtype: "q4"'), "CLIP recognition uses CPU-compatible Q4 weights");
+verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
+verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "landmark recognition reports combined image and text weights");
+verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312'), "AI module uses the combined Q4 image and text model size");
 verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "CLIP report uses the full image+text weight estimate");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
