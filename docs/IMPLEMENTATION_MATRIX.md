@@ -8,7 +8,7 @@ This matrix distinguishes code that actually executes in the current browser bui
 |---|---|---|
 | Japan-only geographic candidate generation | GeoCLIP image/location models + 100K coordinate gallery, Japan polygon filtering, multi-stage refinement | Active; rank is not a probability |
 | Image embedding | CLIP processor used by GeoCLIP | Active |
-| Named-landmark recognition | CLIP ViT-B/32 Q4F16 zero-shot image classification with photograph and illustration prompts, 37 public landmark descriptions plus generic negatives | Active, separate from GPS ranking; relative scores only |
+| Named-landmark recognition | CLIP ViT-B/32 Q4 CPU zero-shot image classification with photograph and illustration prompts, 37 public landmark descriptions plus generic negatives | Active, separate from GPS ranking; relative scores only |
 | Japanese tower catalogue | Tokyo Tower, Tokyo Skytree, Fukuoka Tower, Sapporo TV Tower, MIRAI TOWER, Kyoto Tower, Kobe Port Tower, Yokohama Marine Tower, Tsutenkaku and other public landmarks | Active; anchor coordinates represent the landmark, not the camera position |
 | General visual descriptor | DINOv2-small ONNX Q4 | Active; small-model descriptor, not a dedicated Japan VPR model |
 | Patch matching | DINOv2 patch descriptors, mutual nearest matches, translation consistency | Active; not full homography/RANSAC |
