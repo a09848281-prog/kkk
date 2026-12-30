@@ -26,7 +26,7 @@ assert.match(engine, /createPrefectureCoverageGrid\(allPrefectureNames/);
 assert.match(engine, /stage: "全国格子再探索"/);
 assert.match(osint, /export async function preloadSceneRecognitionResources/);
 assert.match(worker, /SHELL_ASSETS/);
-assert.match(worker, /nova-geo-map-v0\.18\.0/);
+assert.match(worker, /nova-geo-map-v0\.19\.0/);
 assert.match(html, /id="preloadButton"/);
 assert.match(html, /id="preloadStatus"/);
 
