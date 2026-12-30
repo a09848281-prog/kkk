@@ -1,5 +1,5 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.16.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.16.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.17.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.17.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
@@ -7,8 +7,8 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.16.0";
-import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.16.0";
+} from "./landmark-engine.js?v=0.17.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.17.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -52,6 +52,32 @@ async function loadTesseract() {
     throw error;
   });
   return tesseractModulePromise;
+}
+
+
+export async function preloadSceneRecognitionResources(onProgress = () => {}) {
+  const createWorker = await loadTesseract();
+  let worker;
+  try {
+    onProgress({ status: "preload-ocr", message: "日本語・英語OCRデータを取得中（初回のみ）…" });
+    worker = await withTimeout(createWorker("eng+jpn", 1, {
+      workerPath: TESSERACT_WORKER,
+      corePath: TESSERACT_CORE,
+      langPath: TESSERACT_LANG,
+      cachePath: "nova-geo-tesseract-v0.17.0",
+      cacheMethod: "write",
+      logger: (info) => {
+        if (info?.status) onProgress({
+          status: "preload-ocr-progress",
+          message: "OCRデータ取得: " + info.status,
+          progress: Number.isFinite(info.progress) ? info.progress * 100 : null
+        });
+      }
+    }), 300000, "日本語・英語OCRデータの取得が5分でタイムアウトしました。");
+    return { languages: ["eng", "jpn"], cached: true };
+  } finally {
+    try { await worker?.terminate?.(); } catch { /* preserve the original error */ }
+  }
 }
 
 export function extractOcrSearchPhrases(text, limit = 6) {
@@ -233,6 +259,8 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
+      cachePath: "nova-geo-tesseract-v0.17.0",
+      cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
           status: "ocr-progress",
@@ -896,7 +924,7 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   );
 }
 
-export function fuseLocationEvidence(candidates, evidence = {}) {
+export function fuseLocationEvidence(candidates, evidence = {}, regionalReport = null) {
   const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
   const commonsItems = Array.isArray(evidence.commons) ? evidence.commons : [];
   const streetItems = Array.isArray(evidence.streetView) ? evidence.streetView : [];
@@ -927,8 +955,20 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
         && Number(item.dinoPatch?.geometricConsistency) >= 0.45;
       return orbConsistent || dinoConsistent;
     }).length;
+    const regionalMatches = (regionalReport?.strongReferenceMatches || [])
+      .filter((item) => item.strongVisualMatch === true && item.candidateId === candidate.id);
+    const regionalVisualMatches = regionalMatches.length;
     const streetViewPoints = Math.min(2, streetVisualMatches) * 8;
-    const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
+    const regionalVisualPoints = Math.min(2, regionalVisualMatches) * 24;
+    const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints
+      + streetViewPoints + regionalVisualPoints;
+    let evidenceStrength = "未検証 — AI類似度の順位のみ";
+    if (regionalVisualMatches > 0) evidenceStrength = "公開道路写真で強い視覚一致";
+    else if (streetVisualMatches > 0) evidenceStrength = "候補周辺の公開写真と視覚一致";
+    else if (mapNameMatches >= 2) evidenceStrength = "画像内の地名と地図名称が複数一致";
+    else if (nearbyCommons.length > 0 && mapNameMatches > 0) evidenceStrength = "公開写真の位置情報と地名が一致";
+    else if (mapNameMatches === 1) evidenceStrength = "地名の補助一致のみ — 位置は未確定";
+    else if (nearbyCommons.length > 0) evidenceStrength = "公開写真の位置情報による補助一致 — 要確認";
     return {
       ...candidate,
       osmEvidence: osm,
@@ -936,13 +976,16 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
         baseGeoCLIPRank: geoGalleryRank,
         ocrMapNameMatches: mapNameMatches,
         geotaggedVisualMatches: nearbyCommons.length,
+        regionalVisualMatches,
         baseRankPoints,
         mapNamePoints,
         commonsGpsPoints,
         streetVisualMatches,
         streetViewPoints,
+        regionalVisualPoints,
         combinedEvidencePoints
-      }
+      },
+      evidenceStrength
     };
   });
   ranked.sort((a, b) => b.evidence.combinedEvidencePoints - a.evidence.combinedEvidencePoints
@@ -951,9 +994,7 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     ...candidate,
     geoRank: index + 1,
     fusedRank: index + 1,
-    geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank,
-    evidenceStrength: candidate.evidence.ocrMapNameMatches || candidate.evidence.geotaggedVisualMatches || candidate.evidence.streetVisualMatches
-      ? "独立根拠で補強" : "GeoCLIP順位のみ"
+    geoClipOriginalRank: candidate.evidence.baseGeoCLIPRank
   }));
 }
 export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
