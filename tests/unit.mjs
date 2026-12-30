@@ -630,7 +630,7 @@ await checkAsync("network helper retries an interrupted JSON response body", asy
   assert.equal(calls, 2);
 });
 await checkAsync("network helper times out a stalled response body", async () => {
-  const response = await fetchWithRetry("https://example.invalid/stalled", {}, {
+  const response = await fetchWithRetry("https://example.invalid/stalled", { method: "POST" }, {
     attempts: 1, timeoutMs: 1000, baseDelayMs: 0,
     fetchImpl: async () => new Response(new ReadableStream({
       pull() { return new Promise(() => {}); }

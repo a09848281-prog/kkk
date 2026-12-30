@@ -88,7 +88,6 @@ export async function fetchWithRetry(input, init = {}, options = {}) {
   const baseDelayMs = clamp(options.baseDelayMs, 0, 10000, 600);
   const maxDelayMs = clamp(options.maxDelayMs, baseDelayMs, 30000, 8000);
   const callerSignal = init.signal;
-  const method = String(init.method || (typeof Request !== "undefined" && input instanceof Request ? input.method : "GET")).toUpperCase();
   let lastError = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (callerSignal?.aborted) throw abortError();
@@ -102,8 +101,8 @@ export async function fetchWithRetry(input, init = {}, options = {}) {
       response = await fetchImpl(input, controller ? { ...init, signal: controller.signal } : init);
       if (response.ok) {
         if (callerSignal?.aborted) throw abortError();
-        // Keep 100-300 MB model downloads streamed; never buffer a second copy in memory.
-        return method === "GET" ? guardBody(response, controller, callerSignal, timeoutMs) : response;
+        // Keep model downloads streamed and guard every response body (including POST APIs).
+        return guardBody(response, controller, callerSignal, timeoutMs);
       }
       if (!RETRYABLE_HTTP_STATUS.has(response.status)) return response;
       lastError = new Error("HTTP " + response.status);
