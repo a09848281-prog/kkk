@@ -32,10 +32,14 @@ Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional in
 | 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.16.0 cache keys applied consistently to app shell and nested modules |
 | 27 | Regional seed normalizer retained a hard cap of three while the UI requested five | The regional investigator silently discarded two geographically separated candidates | Fixed; engine cap and regression test now use five |
 | 28 | Landmark recognition initially selected Q4F16 weights while the application used WASM CPU | FP16-oriented quantization can be slower or unsupported on CPU | Fixed; use the model's Q4 image/text ONNX files for WASM CPU |
-| 29 | Initial CLIP model-size estimate counted only the smaller Q4F16 pair | Total download and peak memory budget was understated after switching to CPU Q4 | Fixed; Q4 image + text pair is documented as approximately 315 MB and total weights around 522 MB |
-| 30 | Landmark names were assigned using the nearest predicted coordinate only; image pixels were never classified against named structures | A stylized Tokyo Tower illustration could not trigger an independent Tokyo Tower identity result | Fixed in v0.16.0; separate CLIP zero-shot classification compares photo and illustration prompts. Actual model accuracy still requires a ground-truth benchmark |
-| 31 | Global no-referrer policy suppressed the Referer on public Nominatim requests | Reverse geocoding could fail the public endpoint's client-identification requirement | Fixed; requests send only the application origin as Referer |
-| 32 | Static audit checked for a version substring but did not verify exact URL query keys | Old cached app-shell modules could pass an ineffective audit | Fixed; CI now checks exact v0.16.0 entry, stylesheet and nested-module cache keys |
+| 29 | Initial CLIP model-size estimate counted only the smaller Q4F16 pair | Total download and peak memory budget was understated after switching to CPU Q4 | Fixed; Q4 image + text pair is documented as approximately 312 MB and total weights around 520 MB |
+| 27 | Landmark names were assigned using the nearest predicted coordinate only; image pixels were never classified against named structures | A stylized Tokyo Tower illustration could not trigger an independent Tokyo Tower identity result | Fixed in v0.16.0; separate CLIP zero-shot classification compares photo and illustration prompts. Actual model accuracy still requires a ground-truth benchmark |
+
+| 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.15.0 cache keys applied to app shell and changed modules |
+
+| 30 | Public Nominatim requests were sent with the document's no-referrer policy and no explicit identifying Referer | The public reverse-geocoding service could reject or throttle regional enrichment | Fixed; fetch uses referrerPolicy: origin and sends only the site origin |
+| 31 | Landmark recognition could finish after the selected image changed | A stale landmark label could be rendered alongside another image's location results | Fixed; selection-generation guard now covers both success and failure results |
+| 32 | Model progress named a non-existent ONNX artifact | Download progress could show an inaccurate filename | Fixed; progress now reports the actual integrated model_q4.onnx artifact |
 
 ## Validation map
 

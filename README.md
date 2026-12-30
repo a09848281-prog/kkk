@@ -3,16 +3,19 @@
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
 
+v0.16.0 also carries forward the v0.15.1 geocoding hotfix: public Nominatim reverse-geocoding requests send only the site's origin as Referer, while requests remain serialized and cached. The public Nominatim service is not an unlimited or bulk commercial geocoder; production-scale use requires a compliant provider or self-hosted deployment.
+
 ## v0.16.0 visual landmark recognition for photos and illustrations
 
 - The old catalogue was previously used only to add the nearest landmark name to a GeoCLIP GPS candidate. It did not visually recognize a named landmark. v0.16.0 adds a separate image-to-text recognition stage.
 - A second CLIP model, `Xenova/clip-vit-base-patch32`, compares the selected image with descriptive candidate prompts for 37 public landmarks, plus generic structure distractors. The catalogue includes descriptive shape prompts and aliases for Tokyo Tower, Tokyo Skytree, and other Japanese towers/landmarks.
 - Every selected image is evaluated twice: a photograph prompt and an illustration/drawing prompt. The panel shows each prompt's relative score, the winning style, and whether both prompt modes independently rank the landmark near the top.
 - The separate recognition result never overwrites the GeoCLIP coordinate ranking. A landmark's displayed map coordinate is the landmark's reference anchor, not the photograph's camera position.
-- The recognition model is lazy-loaded and released after the two prompt passes. The selected WASM CPU-compatible Q4 ONNX weight files are approximately 189 MB (image) + 126 MB (text), or 315 MB total. These are model-weight downloads only, not the full peak RAM requirement. The combined model-weight estimate for GeoCLIP + DINOv2 + CLIP is around 522 MB; tokenizer/configuration assets, WASM runtime, browser caches and peak working memory are additional and vary by device. Q4 is chosen over Q4F16 for CPU/WASM compatibility; FP16-oriented quantization is better suited to supported GPU execution and may be slow or unsupported on CPU.
+- The recognition model is lazy-loaded and released after the two prompt passes. The selected integrated Q4 ONNX file, `model_q4.onnx`, is approximately 189.4 MB. The combined model-weight estimate for GeoCLIP + DINOv2 + CLIP is around 397 MB; tokenizer/configuration assets, WASM runtime, browser caches and peak working memory are additional and vary by device. Q4 is chosen over Q4F16 for CPU/WASM compatibility; FP16-oriented quantization is better suited to supported GPU execution and may be slow or unsupported on CPU.
 - The CLIP model repository displays an MIT license. This does not automatically clear every upstream training dataset, every dependency or downstream data use. See `THIRD_PARTY_NOTICES.md` and review the exact model files before commercial distribution.
 - CLIP scores are relative to the candidate labels and prompt template; they are not calibrated probabilities, proof of landmark identity, camera location, or GPS accuracy. A drawing with simplified or stylized features may still be misclassified. Confirm the returned landmark using the comparison prompts and map context.
-- Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~315 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
+- Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~189.4 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
+- A separate real-model benchmark was run in Chromium against the unlabeled bundled Tokyo Tower illustration fixture. The actual Q4 CLIP model ranked 東京タワー first overall and first among Japanese landmarks: illustration prompt score 0.6630, photograph prompt score 0.5387, both prompts rank 1; Eiffel Tower was the top outside-Japan distractor at 0.3514. This is one synthetic illustration fixture, not a broad accuracy benchmark. [GitHub Actions run](https://github.com/a09848281-prog/kkk/actions/runs/52769204167).
 
 
 
@@ -28,7 +31,6 @@ Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 - Individual private residences, owners and residential address-level candidates are not displayed. Building data is presented as aggregated morphology/context.
 - Regional investigation failures are isolated: the GeoCLIP ranking remains available if Nominatim/Overpass is blocked or unavailable.
 - OSM and Nominatim are public services, not unlimited free compute APIs. Respect service policies, rate limits, caching, attribution and availability. The app does not use an API key, but it still depends on external networks and provider capacity.
-- The public Nominatim requests are serialized and cached; they send only the application origin as the identifying Referer, not the full page URL. The public service is not an unlimited production geocoder; follow its current policy and use a contracted or self-hosted service for scale.
 
 ## Commercial-use status and accuracy
 

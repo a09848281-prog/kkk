@@ -201,7 +201,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
     if (!classifier) {
       onProgress({
         status: "landmark-model",
-        message: "追加ランドマーク認識AI CLIP Q4 CPU（画像189 MB＋文章126 MB、合計約315 MB）を準備中…"
+        message: "追加ランドマーク認識AI CLIP Q4 CPU（約190 MB）を準備中…"
       });
       classifier = await loadPublicLandmarkClassifier(onProgress);
     }
@@ -240,7 +240,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
     report.modelId = "Xenova/clip-vit-base-patch32";
     report.modelDtype = "q4";
     report.device = "wasm";
-    report.estimatedModelWeightsMB = 315;
+    report.estimatedModelWeightsMB = 189.4;
     report.warnings = [];
     if (report.status !== "complete") {
       report.warnings.push("日本国内ランドマークの上位一致を得られませんでした。GeoCLIPの位置候補はそのまま保持します。");
