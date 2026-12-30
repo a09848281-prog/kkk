@@ -15,6 +15,7 @@ const osint = read("src/osint-engine.js");
 const normalizer = read("src/image-normalizer.js");
 const terrain = read("src/terrain-engine.js");
 const regional = read("src/regional-engine.js");
+const landmarkRecognition = read("src/landmark-recognition.js");
 const landmarks = JSON.parse(read("data/landmarks.json"));
 const japanLand = JSON.parse(read("data/japan-land.json"));
 const workflows = read(".github/workflows/ci.yml") + read(".github/workflows/pages.yml");
@@ -158,6 +159,26 @@ for (const token of [
   "extractRoadIntersections","extractRegionalFeatures","extractVisualClues","investigateJapanRegions",
   "attachRegionalStreetEvidence","strongReferenceMatches","KartaView","maxElements","lastOverpassRequestAt","farthest-point sampling","cache"
 ]) verify(regional.includes(token), "regional engine includes " + token);
+verify(existsSync(resolve(root, "src/landmark-recognition.js")), "independent landmark recognizer exists");
+verify(existsSync(resolve(root, "tests/landmark-recognition.mjs")), "landmark recognizer regression tests exist");
+for (const token of [
+  "Xenova/clip-vit-base-patch32","zero-shot-image-classification","q4f16",
+  "loadPublicLandmarkClassifier","releasePublicLandmarkClassifier","hypothesis_template",
+  "LANDMARK_PROMPT_MODES","photograph","illustration","buildLandmarkCandidates",
+  "combineLandmarkPromptResults","recognizePublicLandmarks","withRecognitionTimeout",
+  "crossPromptAgreement","topJapanLandmarks","topOutsideOrGeneric"
+]) verify(landmarkRecognition.includes(token), "landmark recognition includes " + token);
+verify(app.includes("recognizePublicLandmarks"), "app runs independent visual landmark recognition");
+verify(app.includes("renderPublicLandmarkRecognition"), "app displays independent landmark results");
+verify(app.includes("__NOVA_GEO_QA_HOOKS__"), "app supports deterministic QA classifier injection");
+verify(html.includes("landmarkRecognitionPanel"), "illustration-aware landmark panel is displayed");
+verify(html.includes("landmarkRecognitionResults"), "landmark recognition results panel exists");
+verify(html.includes("写真") && html.includes("イラスト"), "landmark panel describes photo and illustration modes");
+verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "npm test runs landmark recognition tests");
+verify(workflows.includes("node --check src/landmark-recognition.js"), "CI validates independent landmark recognizer syntax");
+verify(landmarks.some((item) => item.id === "tokyo-tower" && /red-orange.*steel lattice/i.test(item.visualPrompt || "")), "Tokyo Tower has a descriptive visual prompt");
+verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5).length >= 17, "catalog has expanded Japanese landmark anchors");
+verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
 verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
 verify(app.includes("maxSeeds: 5") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified");
@@ -165,14 +186,15 @@ verify(app.includes("searchMunicipalStreetImages"), "application searches refere
 verify(app.includes("regionalStrongMatches"), "application displays independent high-consistency street image matches");
 verify(app.includes("image-normalizer.js?v=0.15.0"), "updated image normalizer cache key is refreshed");
 verify(app.includes("metadata.js?v=0.15.0"), "updated metadata parser cache key is refreshed");
-verify(app.includes("landmark-engine.js?v=0.15.0"), "updated landmark engine cache key is refreshed");
+verify(app.includes("landmark-engine.js?v=0.16.0"), "updated landmark engine cache key is refreshed");
+verify(app.includes("osint-engine.js?v=0.16.0"), "updated OSINT cache key is refreshed");
 verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
 verify(app.includes("commercial-safe workflow"), "commercial workflow disables non-commercial StreetCLIP");
 verify(html.includes("regionalPanel"), "regional investigation panel is displayed");
 verify(html.includes("regionalStrongMatches"), "strong public intersection image matches have a dedicated panel");
-verify(html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.15.0");
+verify(html.includes("v0.16.0") && !html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.16.0");
 verify(html.includes("建物形状・地域建築の集計"), "building evidence is presented as aggregate morphology");
 verify(existsSync(resolve(root, "tests/regional-engine.mjs")), "regional regression tests exist");
 verify(packageJson.scripts?.test?.includes("tests/regional-engine.mjs"), "npm test runs regional regression tests");
