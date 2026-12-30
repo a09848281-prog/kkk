@@ -1,5 +1,5 @@
-import { fetchJsonWithRetry } from "./network.js?v=0.16.0";
-import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.16.0";
+import { fetchJsonWithRetry } from "./network.js?v=0.17.0";
+import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.17.0";
 
 export const REGIONAL_ENGINE_VERSION = "0.16.0";
 export const REGIONAL_LIMITS = Object.freeze({
@@ -933,7 +933,10 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
   const regionByIntersection = new Map();
   for (const region of report.regions) {
     for (const intersection of region.features?.intersections || []) {
-      regionByIntersection.set(intersection.id, region.displayName || region.municipality || "候補地域");
+      regionByIntersection.set(intersection.id, {
+        name: region.displayName || region.municipality || "候補地域",
+        seedCoordinates: Array.isArray(region.seedCoordinates) ? region.seedCoordinates : []
+      });
     }
   }
   const limit = clamp(maxDistanceMeters, 50, 1500, REGIONAL_LIMITS.referenceLinkDistanceMeters);
@@ -951,11 +954,19 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
       }
     }
     if (!closest) continue;
+    const regionInfo = regionByIntersection.get(closest.intersection.id)
+      || { name: "候補地域", seedCoordinates: [] };
+    const nearestSeed = regionInfo.seedCoordinates.map((seed) => ({
+      ...seed,
+      distanceMeters: haversineMeters(seed, closest.intersection)
+    })).sort((a, b) => a.distanceMeters - b.distanceMeters)[0] || null;
     const evidence = {
       id: String(photo.id || ""),
       pageUrl: String(photo.pageUrl || ""),
       imageUrl: String(photo.imageUrl || ""),
       thumbUrl: String(photo.thumbUrl || ""),
+      candidateId: nearestSeed && nearestSeed.distanceMeters <= 8000 ? String(nearestSeed.id) : null,
+      candidateDistanceMeters: nearestSeed ? Math.round(nearestSeed.distanceMeters) : null,
       distanceMeters: Math.round(closest.distanceMeters),
       visualMatches: Number.isFinite(photo.visualMatches) ? photo.visualMatches : null,
       visualSimilarity: Number.isFinite(photo.visualSimilarity) ? photo.visualSimilarity : null,
@@ -968,7 +979,7 @@ export function attachRegionalStreetEvidence(report, photos = [], maxDistanceMet
       intersectionLon: closest.intersection.lon,
       photoLat: photoPoint.lat,
       photoLon: photoPoint.lon,
-      regionName: regionByIntersection.get(closest.intersection.id) || "候補地域",
+      regionName: regionInfo.name,
       source: "KartaView"
     };
     const geoConsistent = Number(evidence.geoclipImageSimilarity) >= 0.84;
