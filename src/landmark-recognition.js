@@ -41,6 +41,7 @@ export function buildLandmarkCandidates(landmarks) {
       lon: Number(item.lon),
       label,
       aliases: Array.isArray(item.aliases) ? item.aliases.map((alias) => safeText(alias, 100)).filter(Boolean) : [],
+      sourceUrl: safeText(item.sourceUrl, 300),
       inJapan: isJapanCoordinate(Number(item.lat), Number(item.lon))
     });
   }
@@ -126,6 +127,7 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
       region: top.region,
       lat: top.lat,
       lon: top.lon,
+      sourceUrl: top.sourceUrl || "",
       score: top.score,
       margin,
       crossPromptAgreement: top.crossPromptAgreement,
@@ -201,8 +203,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
           + "の説明文でランドマークを比較中… " + (index + 1) + " / " + LANDMARK_PROMPT_MODES.length
       });
       const output = await classifier(image, labels, {
-        hypothesis_template: mode.template,
-        top_k: labels.length
+        hypothesis_template: mode.template
       });
       styleResults[mode.id] = normalizeClassifierRows(output);
     }
