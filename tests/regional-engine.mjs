@@ -375,6 +375,43 @@ test("duplicate street-photo IDs are not attached more than once", () => {
   attachRegionalStreetEvidence(report, photos);
   assert.equal(report.streetReferences.length, 1);
 });
+test("only independent image similarity plus local geometric agreement becomes a strong match", () => {
+  const report = {
+    regions: [{
+      displayName: "東京都港区",
+      features: { intersections: [{ id: "j-strong", lat: 35.6812, lon: 139.7671 }] }
+    }],
+    summary: {}
+  };
+  attachRegionalStreetEvidence(report, [{
+    id: "strong-photo", latitude: 35.6813, longitude: 139.7672,
+    pageUrl: "https://example.org/strong",
+    geoclipImageSimilarity: 0.90,
+    dinoImageSimilarity: 0.83,
+    dinoPatch: { inliers: 15, coverage: 0.35, geometricConsistency: 0.70 },
+    visualMatches: 7,
+    visualGeometricConsistency: 0.62
+  }]);
+  assert.equal(report.strongReferenceMatches.length, 1);
+  assert.equal(report.strongReferenceMatches[0].regionName, "東京都港区");
+  assert.equal(report.summary.strongReferenceMatches, 1);
+  assert.ok(Number.isFinite(report.strongReferenceMatches[0].photoLat));
+});
+test("semantic image similarity without local geometry is not a strong match", () => {
+  const report = {
+    regions: [{ features: { intersections: [{ id: "j-weak", lat: 35.6812, lon: 139.7671 }] } }],
+    summary: {}
+  };
+  attachRegionalStreetEvidence(report, [{
+    id: "weak-photo", latitude: 35.6813, longitude: 139.7672,
+    geoclipImageSimilarity: 0.95,
+    dinoImageSimilarity: 0.90,
+    dinoPatch: { inliers: 2, coverage: 0.02, geometricConsistency: 0.10 },
+    visualMatches: 1,
+    visualGeometricConsistency: 0.10
+  }]);
+  assert.equal(report.strongReferenceMatches.length, 0);
+});
 test("KartaView photos outside Japan are ignored", () => {
   const report = { regions: [{ features: { intersections: [{ id: "j", lat: 35.68, lon: 139.76 }] } }], summary: {} };
   attachRegionalStreetEvidence(report, [{ id: "x", latitude: 48, longitude: 2 }]);
