@@ -44,7 +44,7 @@ const importantIds = [
   "progressWrap","progressBar","progressText","progressBytes",
   "candidateResults","map","mapSummary","mapCandidateTitle","mapCandidateDetail",
   "sceneEvidenceStatus","ocrResult","commonsMatches","mapEvidence","streetViewMatches","terrainEvidence",
-  "regionalStatus","regionalSummary","regionalIntersections","regionalBuildings","regionalReferences",
+  "regionalStatus","regionalSummary","regionalIntersections","regionalBuildings","regionalReferences","regionalStrongMatches",
   "toast","runtimeStatus"
 ];
 for (const id of importantIds) verify(htmlIdSet.has(id), "required UI element exists: " + id);
@@ -156,12 +156,13 @@ verify(existsSync(resolve(root, "src/regional-engine.js")), "municipal regional 
 for (const token of [
   "NOMINATIM_URL","normalizeMunicipality","relationToAreaId","buildRegionalOverpassQuery",
   "extractRoadIntersections","extractRegionalFeatures","extractVisualClues","investigateJapanRegions",
-  "attachRegionalStreetEvidence","KartaView","maxElements","cache"
+  "attachRegionalStreetEvidence","strongReferenceMatches","KartaView","maxElements","cache"
 ]) verify(regional.includes(token), "regional engine includes " + token);
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
 verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
 verify(app.includes("maxSeeds: 5") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified");
 verify(app.includes("searchMunicipalStreetImages"), "application searches reference photos around municipal intersections");
+verify(app.includes("regionalStrongMatches"), "application displays independent high-consistency street image matches");
 verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
