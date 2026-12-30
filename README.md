@@ -1,11 +1,22 @@
-# NOVA GEO INTELLIGENCE v0.15.1
+# NOVA GEO INTELLIGENCE v0.16.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
-v0.15.1 hotfix: refresh all app-entry cache keys and send an origin-only Referer to the public Nominatim reverse-geocoding endpoint. The rest of the v0.15.0 regional investigation feature set is unchanged.
+
+## v0.16.0 visual landmark recognition for photos and illustrations
+
+- The old catalogue was previously used only to add the nearest landmark name to a GeoCLIP GPS candidate. It did not visually recognize a named landmark. v0.16.0 adds a separate image-to-text recognition stage.
+- A second CLIP model, `Xenova/clip-vit-base-patch32`, compares the selected image with descriptive candidate prompts for 37 public landmarks, plus generic structure distractors. The catalogue includes descriptive shape prompts and aliases for Tokyo Tower, Tokyo Skytree, and other Japanese towers/landmarks.
+- Every selected image is evaluated twice: a photograph prompt and an illustration/drawing prompt. The panel shows each prompt's relative score, the winning style, and whether both prompt modes independently rank the landmark near the top.
+- The separate recognition result never overwrites the GeoCLIP coordinate ranking. A landmark's displayed map coordinate is the landmark's reference anchor, not the photograph's camera position.
+- The recognition model is lazy-loaded and released after the two prompt passes. The selected WASM CPU-compatible Q4 ONNX weight files are approximately 189 MB (image) + 123 MB (text), or 312 MB total. The combined model-weight estimate for GeoCLIP + DINOv2 + CLIP is around 520 MB; tokenizer/configuration assets, WASM runtime, browser caches and peak working memory are additional and vary by device. Q4 is chosen over Q4F16 for CPU/WASM compatibility; FP16-oriented quantization is better suited to supported GPU execution and may be slow or unsupported on CPU.
+- The CLIP model repository displays an MIT license. This does not automatically clear every upstream training dataset, every dependency or downstream data use. See `THIRD_PARTY_NOTICES.md` and review the exact model files before commercial distribution.
+- CLIP scores are relative to the candidate labels and prompt template; they are not calibrated probabilities, proof of landmark identity, camera location, or GPS accuracy. A drawing with simplified or stylized features may still be misclassified. Confirm the returned landmark using the comparison prompts and map context.
+- Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~312 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
 
 
-## v0.15.1 municipal and regional investigation
+
+## v0.15.0 municipal and regional investigation
 
 - A new regional investigation stage runs after the initial Japan-only GeoCLIP candidates and independent OCR/reference-image corroboration are available.
 - The top ten GeoCLIP candidates are provided to the regional stage; up to five geographically separated seeds are reverse-geocoded with Nominatim. The spacing reduces the chance that the first high-scoring prefecture monopolizes regional corroboration. Requests are serialized at approximately one request per second and successful results are cached in localStorage for 30 days.
