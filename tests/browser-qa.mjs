@@ -179,7 +179,7 @@ try {
   const landmarkRecognition = await page.locator("#landmarkRecognitionResults").innerText();
   assert.match(landmarkRecognition, /東京タワー/);
   assert.match(landmarkRecognition, /イラスト説明文が優勢/);
-  assert.match(landmarkRecognition, /確率や測位誤差ではありません/);
+  assert.match(landmarkRecognition, /確率・実際の撮影地点・測位誤差ではありません/);
 
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
