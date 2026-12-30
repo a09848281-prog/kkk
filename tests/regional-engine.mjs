@@ -56,6 +56,14 @@ test("seed normalization removes nearby duplicates", () => {
   ], 3, 500);
   assert.deepEqual(result.map((item) => item.id), ["a", "c"]);
 });
+test("seed selection can retain five widely separated regional candidates", () => {
+  const items = Array.from({ length: 10 }, (_, index) => ({
+    id: "region-" + index, lat: 25 + index * 1.7, lon: 130 + index * 1.1
+  }));
+  const result = normalizeRegionalSeeds(items, 5, 5000);
+  assert.equal(result.length, 5);
+  assert.deepEqual(result.map((item) => item.id), ["region-0","region-1","region-2","region-3","region-4"]);
+});
 test("seed normalization obeys a hard candidate limit", () => {
   const items = Array.from({ length: 8 }, (_, index) => ({
     id: String(index), lat: 35 + index * 0.1, lon: 139
@@ -81,7 +89,8 @@ test("municipality parser extracts prefecture and city", () => {
 });
 test("municipality parser can identify a ward or district", () => {
   const item = normalizeMunicipality({ address: { state: "東京都", city: "新宿区", suburb: "西新宿" } });
-  assert.equal(item.municipality, "西新宿");
+  assert.equal(item.municipality, "新宿区");
+  assert.equal(item.ward, "西新宿");
   assert.equal(item.prefecture, "東京都");
 });
 test("untrusted non-boundary relation is not used as an administrative area", () => {
