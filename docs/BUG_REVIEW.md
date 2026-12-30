@@ -37,6 +37,10 @@ Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional in
 
 | 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.15.0 cache keys applied to app shell and changed modules |
 
+| 30 | Public Nominatim requests were sent with the document's no-referrer policy and no explicit identifying Referer | The public reverse-geocoding service could reject or throttle regional enrichment | Fixed; fetch uses referrerPolicy: origin and sends only the site origin |
+| 31 | Landmark recognition could finish after the selected image changed | A stale landmark label could be rendered alongside another image's location results | Fixed; selection-generation guard now covers both success and failure results |
+| 32 | Model progress named a non-existent ONNX artifact | Download progress could show an inaccurate filename | Fixed; progress now reports the actual integrated model_q4.onnx artifact |
+
 ## Validation map
 
 - Existing unit suite: 69 checks.
