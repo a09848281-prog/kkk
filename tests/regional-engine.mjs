@@ -397,6 +397,23 @@ test("only independent image similarity plus local geometric agreement becomes a
   assert.equal(report.summary.strongReferenceMatches, 1);
   assert.ok(Number.isFinite(report.strongReferenceMatches[0].photoLat));
 });
+test("strong public photo evidence retains source and mapped intersection coordinates", () => {
+  const report = {
+    regions: [{
+      displayName: "東京都",
+      features: { intersections: [{ id: "j-coords", lat: 35.6812, lon: 139.7671 }] }
+    }],
+    summary: {}
+  };
+  attachRegionalStreetEvidence(report, [{
+    id: "p-coords", latitude: 35.6813, longitude: 139.7672,
+    geoclipImageSimilarity: 0.9, visualMatches: 5, visualGeometricConsistency: 0.6
+  }]);
+  const hit = report.strongReferenceMatches[0];
+  assert.equal(hit.photoLat, 35.6813);
+  assert.equal(hit.intersectionLat, 35.6812);
+  assert.equal(hit.intersectionLon, 139.7671);
+});
 test("semantic image similarity without local geometry is not a strong match", () => {
   const report = {
     regions: [{ features: { intersections: [{ id: "j-weak", lat: 35.6812, lon: 139.7671 }] } }],
