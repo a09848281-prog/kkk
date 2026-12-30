@@ -1,8 +1,8 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.13.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.13.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.13.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.13.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.13.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.14.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.14.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.14.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.14.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.14.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -389,6 +389,8 @@ function resetSceneEvidence() {
   if (osm) osm.replaceChildren();
   const street = $("streetViewMatches");
   if (street) street.replaceChildren();
+  const terrain = $("terrainEvidence");
+  if (terrain) terrain.replaceChildren();
 }
 
 function renderSceneEvidence(evidence) {
@@ -409,6 +411,7 @@ function renderSceneEvidence(evidence) {
     parts.push("Commons " + (evidence.commons?.length || 0) + "件");
     parts.push("OpenStreetMap " + (evidence.osm?.length || 0) + "候補照合");
     parts.push("KartaView " + (evidence.streetView?.length || 0) + "枚");
+    parts.push("国土地理院DEM " + (evidence.terrain?.filter((item) => Number.isFinite(item.centerElevation)).length || 0) + "候補");
     if (evidence.exif?.gpsPresent) {
       parts.unshift("EXIF GPSあり（GeoCLIP元1位との差 " + evidence.exif.nearestDistanceKm.toFixed(1) + " km、座標非表示）");
     } else {
@@ -443,7 +446,14 @@ function renderSceneEvidence(evidence) {
       const matchText = Number.isFinite(item.visualMatches)
         ? "FAST+BRIEF一致 " + item.visualMatches + "件 · 類似度指標 " + item.visualSimilarity + "%"
         : "文字検索一致（画像比較不可）";
-      detail.textContent = matchText + (item.license ? " · " + item.license : "");
+      const dinoText = Number.isFinite(item.dinoImageSimilarity)
+        ? " · DINOv2 " + item.dinoImageSimilarity.toFixed(3)
+          + (Number.isFinite(item.dinoPatch?.inliers) ? " / 局所対応 " + item.dinoPatch.inliers + "点" : "")
+        : "";
+      const geometryText = Number.isFinite(item.visualGeometricConsistency)
+        ? " · 幾何整合 " + Math.round(item.visualGeometricConsistency * 100) + "%"
+        : "";
+      detail.textContent = matchText + dinoText + geometryText + (item.license ? " · " + item.license : "");
       info.append(title, detail);
       if (item.artist) {
         const artist = document.createElement("small");
@@ -499,6 +509,40 @@ function renderSceneEvidence(evidence) {
     });
   }
 
+  const terrain = $("terrainEvidence");
+  terrain.replaceChildren();
+  if (!evidence.terrain?.length) {
+    terrain.textContent = "国土地理院の標高データは取得できませんでした。通信またはデータ範囲を確認してください。";
+  } else {
+    evidence.terrain.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "evidence-row";
+      const title = document.createElement("b");
+      title.textContent = "日本国内候補 #" + item.rank + " · 標高プロファイル";
+      const detail = document.createElement("span");
+      const center = Number.isFinite(item.centerElevation) ? item.centerElevation.toFixed(1) + " m" : "未取得";
+      const relief = Number.isFinite(item.reliefMeters) ? item.reliefMeters.toFixed(1) + " m" : "—";
+      detail.textContent = "中心標高 " + center + " · 周辺約220 mの標高差 " + relief;
+      card.append(title, detail);
+      if (item.source) {
+        const source = document.createElement("small");
+        source.textContent = "DEMソース: " + item.source;
+        card.append(source);
+      }
+      const samples = document.createElement("small");
+      samples.textContent = (item.samples || []).map((sample) =>
+        sample.label + ": " + (Number.isFinite(sample.elevation) ? sample.elevation.toFixed(1) + " m" : "欠測")
+      ).join(" / ");
+      card.append(samples);
+      if (item.warning) {
+        const warning = document.createElement("small");
+        warning.textContent = item.warning;
+        card.append(warning);
+      }
+      terrain.append(card);
+    });
+  }
+
   const street = $("streetViewMatches");
   street.replaceChildren();
   if (!evidence.streetView?.length) {
@@ -538,7 +582,14 @@ function renderSceneEvidence(evidence) {
         matchParts.push("GeoCLIP cosine " + item.geoclipImageSimilarity.toFixed(3));
       }
       if (Number.isFinite(item.dinoImageSimilarity)) {
-        matchParts.push("DINOv2 cosine " + item.dinoImageSimilarity.toFixed(3));
+        matchParts.push("DINOv2 global " + item.dinoImageSimilarity.toFixed(3));
+      }
+      if (Number.isFinite(item.dinoPatch?.inliers)) {
+        matchParts.push("DINO局所対応 " + item.dinoPatch.inliers + "点");
+        matchParts.push("局所カバー率 " + Math.round((item.dinoPatch.coverage || 0) * 100) + "%");
+      }
+      if (Number.isFinite(item.visualGeometricConsistency)) {
+        matchParts.push("FAST/BRIEF幾何整合 " + Math.round(item.visualGeometricConsistency * 100) + "%");
       }
       if (matchParts.length) matchParts.push("類似度は確率ではありません");
       if (matchParts.length) {
@@ -713,7 +764,7 @@ async function compareLandmarks() {
       if (info.status === "ocr-progress" && Number.isFinite(info.progress)) {
         setProgress(80 + info.progress * 0.08, info.message);
       } else if (info.status === "osm" || info.status === "commons" || info.status === "visual-search"
-        || info.status === "streetview") {
+        || info.status === "streetview" || info.status === "terrain") {
         setProgress(88, info.message);
       } else if (info.message) {
         setProgress(90, info.message);
@@ -746,6 +797,7 @@ async function compareLandmarks() {
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0)
       + (evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0);
     const streetCount = evidence.streetView?.length || 0;
+    const terrainCount = evidence.terrain?.filter((item) => Number.isFinite(item.centerElevation)).length || 0;
     const streetMatches = evidence.streetView?.filter((item) =>
       Number.isFinite(item.visualMatches) && item.visualMatches >= 4
       && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
@@ -756,7 +808,8 @@ async function compareLandmarks() {
       ? "ORB＋GeoCLIP" : "ORB＋GeoCLIP＋DINOv2";
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
       "KartaView公開道路画像 " + streetCount + "件（" + streetMatchMethod + "一致 " + streetMatches
-        + "件） · 追加根拠 " + evidenceCount + "件 · 候補は推定値です。");
+        + "件） · 追加根拠 " + evidenceCount + "件 · 標高確認 " + terrainCount
+        + "候補 · 候補は推定値です。");
     state.geoReady = true;
     setMetric("dinoStatus", "準備完了");
     toast("日本国内位置推定と公開道路画像・OCR・地図の照合が完了しました。");
