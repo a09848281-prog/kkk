@@ -30,6 +30,8 @@ Review scope: current browser app, v0.14.0 baseline plus the v0.15.0 regional in
 | 24 | Only the first three GeoCLIP results entered regional corroboration | A high first-ranked prefecture could crowd out distant alternatives | Fixed; top ten candidates enter diversity selection, up to five separated seeds retained |
 | 25 | Intersection reference imagery was initially only linked from the already-fetched top-candidate set | Many enumerated intersections had no direct nearby-image lookup | Improved; separate rate-limited search for up to 20 selected intersections, then visual reranking |
 
+| 26 | Updated modules retained old versioned import URLs in the app shell | A browser could reuse stale cached module or CSS content after the update | Fixed; v0.15.0 cache keys applied to app shell and changed modules |
+
 ## Validation map
 
 - Existing unit suite: 69 checks.
