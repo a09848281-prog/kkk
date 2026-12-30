@@ -412,7 +412,7 @@ function resetSceneEvidence() {
   if (terrain) terrain.replaceChildren();
   const regionalStatus = $("regionalStatus");
   if (regionalStatus) regionalStatus.textContent = "位置候補の市区町村を判定後、道路・交差点・公共施設を調査します。";
-  for (const id of ["regionalSummary", "regionalIntersections", "regionalBuildings", "regionalReferences"]) {
+  for (const id of ["regionalSummary", "regionalIntersections", "regionalBuildings", "regionalReferences", "regionalStrongMatches"]) {
     const node = $(id);
     if (node) node.replaceChildren();
   }
@@ -638,12 +638,14 @@ function renderRegionalInvestigation(report) {
   const intersectionsNode = $("regionalIntersections");
   const buildingsNode = $("regionalBuildings");
   const referencesNode = $("regionalReferences");
-  if (!status || !summary || !intersectionsNode || !buildingsNode || !referencesNode) return;
+  const strongMatchesNode = $("regionalStrongMatches");
+  if (!status || !summary || !intersectionsNode || !buildingsNode || !referencesNode || !strongMatchesNode) return;
 
   summary.replaceChildren();
   intersectionsNode.replaceChildren();
   buildingsNode.replaceChildren();
   referencesNode.replaceChildren();
+  strongMatchesNode.replaceChildren();
 
   if (!report || !Array.isArray(report.regions) || !report.regions.length) {
     status.textContent = report?.warnings?.[0] || "市区町村データを取得できませんでした。";
@@ -774,6 +776,41 @@ function renderRegionalInvestigation(report) {
         + " · 類似度は位置確率ではありません";
       card.append(link, detail);
       referencesNode.append(card);
+    }
+  }
+
+  const strongMatches = report.strongReferenceMatches || [];
+  if (!strongMatches.length) {
+    strongMatchesNode.textContent = "GeoCLIP類似度・局所特徴・幾何整合性の複数条件を満たす公開画像一致はありません。これは不一致の証明ではなく、参照画像不足や撮影方向の違いでも起こります。";
+  } else {
+    for (const item of strongMatches.slice(0, 20)) {
+      const card = document.createElement("article");
+      card.className = "regional-reference";
+      const title = document.createElement("b");
+      title.textContent = item.regionName + " · 強い視覚一致";
+      const photoLink = document.createElement("a");
+      photoLink.href = item.pageUrl || item.imageUrl || "#";
+      photoLink.target = "_blank";
+      photoLink.rel = "noopener noreferrer";
+      photoLink.textContent = "照合したKartaView画像を開く";
+      const mapLink = document.createElement("a");
+      mapLink.href = "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(item.intersectionLat)
+        + "&mlon=" + encodeURIComponent(item.intersectionLon) + "#map=19/"
+        + item.intersectionLat + "/" + item.intersectionLon;
+      mapLink.target = "_blank";
+      mapLink.rel = "noopener noreferrer";
+      mapLink.textContent = "対応する公開交差点を地図で確認";
+      const detail = document.createElement("small");
+      detail.textContent = [
+        "交差点まで " + item.distanceMeters + "m",
+        Number.isFinite(item.geoclipImageSimilarity) ? "GeoCLIP画像類似度 " + item.geoclipImageSimilarity.toFixed(3) : "",
+        Number.isFinite(item.dinoImageSimilarity) ? "DINOv2 " + item.dinoImageSimilarity.toFixed(3) : "",
+        Number.isFinite(item.dinoPatch?.inliers) ? "パッチ内点 " + item.dinoPatch.inliers : "",
+        Number.isFinite(item.visualMatches) ? "FAST/BRIEF一致 " + item.visualMatches : "",
+        item.matchMethods?.join(" + ") || ""
+      ].filter(Boolean).join(" · ") + " · 確率・測位精度ではなく、追加確認すべき視覚一致です。";
+      card.append(title, photoLink, mapLink, detail);
+      strongMatchesNode.append(card);
     }
   }
 
