@@ -20,11 +20,13 @@ assert.match(engine, /releaseDinoVprModel/);
 assert.match(engine, /export function coordinateEmbeddingKey/);
 assert.match(engine, /indexedDB\.open\(COORDINATE_EMBEDDING_DB/);
 assert.match(engine, /precomputeCoordinateEmbeddings/);
+assert.match(engine, /persistedCount !== result\.computedCount/);
+assert.match(engine, /座標特徴を保存できませんでした/);
 assert.match(engine, /createPrefectureCoverageGrid\(allPrefectureNames/);
 assert.match(engine, /stage: "全国格子再探索"/);
 assert.match(osint, /export async function preloadSceneRecognitionResources/);
 assert.match(worker, /SHELL_ASSETS/);
-assert.match(worker, /nova-geo-map-v0\.17\.0/);
+assert.match(worker, /nova-geo-map-v0\.18\.0/);
 assert.match(html, /id="preloadButton"/);
 assert.match(html, /id="preloadStatus"/);
 
