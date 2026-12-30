@@ -29,6 +29,7 @@ jobs:
           node --check src/osint-engine.js
           node --check src/terrain-engine.js
           node --check src/regional-engine.js
+          node --check service-worker.js
       - name: Install Playwright
         run: npm install
       - name: Install Chromium
