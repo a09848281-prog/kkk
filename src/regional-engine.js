@@ -437,15 +437,19 @@ function makeCanvasSample(source, size = 64) {
   }
   let canvas = null;
   try {
-    if (typeof OffscreenCanvas === "function") canvas = new OffscreenCanvas(size, size);
+    const scale = Math.min(1, size / Math.max(source.width, source.height));
+    const sampleWidth = Math.max(1, Math.round(source.width * scale));
+    const sampleHeight = Math.max(1, Math.round(source.height * scale));
+    if (typeof OffscreenCanvas === "function") canvas = new OffscreenCanvas(sampleWidth, sampleHeight);
     else if (typeof document !== "undefined") {
       canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
+      canvas.width = sampleWidth;
+      canvas.height = sampleHeight;
     }
     const context = canvas?.getContext?.("2d", { willReadFrequently: true });
     if (!context) return null;
-    context.drawImage(source, 0, 0, size, size);
+    // Preserve the source aspect ratio; stretching would corrupt spatial clues.
+    context.drawImage(source, 0, 0, sampleWidth, sampleHeight);
     return canvas;
   } catch {
     return null;
