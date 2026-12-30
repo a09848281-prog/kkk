@@ -143,6 +143,28 @@ test("two connected roads without crossing tags are not misclassified as a junct
   ];
   assert.equal(extractRoadIntersections(elements).length, 0);
 });
+test("a four-way crossing represented by two through-ways is detected", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [1, 100, 2], geometry: [
+      { lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }, { lat: 35.002, lon: 139 }
+    ], tags: { highway: "residential", name: "North-South" } },
+    { type: "way", id: 2, nodes: [3, 100, 4], geometry: [
+      { lat: 35.001, lon: 138.999 }, { lat: 35.001, lon: 139 }, { lat: 35.001, lon: 139.001 }
+    ], tags: { highway: "tertiary", name: "East-West" } }
+  ];
+  const result = extractRoadIntersections(elements);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].roadCount, 2);
+  assert.equal(result[0].roadArms, 4);
+});
+test("three road ways terminating at a node have three incident arms", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [1, 100], geometry: [{ lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }], tags: { highway: "residential" } },
+    { type: "way", id: 2, nodes: [100, 2], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.002, lon: 139 }], tags: { highway: "residential" } },
+    { type: "way", id: 3, nodes: [100, 3], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.001, lon: 139.002 }], tags: { highway: "service" } }
+  ];
+  assert.equal(extractRoadIntersections(elements)[0].roadArms, 3);
+});
 test("tagged traffic-signal nodes remain useful even with two attached roads", () => {
   const elements = [
     { type: "way", id: 1, nodes: [1, 100], geometry: [{ lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }], tags: { highway: "residential" } },
@@ -200,6 +222,27 @@ test("visual clue extraction detects a red region without claiming it is a house
   assert.ok(result.redRatio > 0);
   assert.ok(result.redRegions.length > 0);
   assert.match(result.note, /建物と断定しません/);
+});
+test("visual clue sampling preserves wide-image aspect ratio", () => {
+  const previous = globalThis.OffscreenCanvas;
+  let dimensions = null;
+  class MockOffscreenCanvas {
+    constructor(width, height) { this.width = width; this.height = height; dimensions = { width, height }; }
+    getContext() {
+      return {
+        drawImage() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4) })
+      };
+    }
+  }
+  globalThis.OffscreenCanvas = MockOffscreenCanvas;
+  try {
+    extractVisualClues({ width: 200, height: 100 });
+    assert.deepEqual(dimensions, { width: 64, height: 32 });
+  } finally {
+    if (previous === undefined) delete globalThis.OffscreenCanvas;
+    else globalThis.OffscreenCanvas = previous;
+  }
 });
 test("visual clue extraction handles missing canvas safely", () => {
   const result = extractVisualClues(null);
