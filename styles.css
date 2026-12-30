@@ -79,7 +79,7 @@
 @media(max-width:780px){.regional-grid{grid-template-columns:1fr}.regional-grid>.evidence-box:last-child{grid-column:auto}.regional-list{max-height:360px}}
 
 
-/* v0.16.0 independent landmark recognition */
+/* v0.17.0 independent landmark recognition */
 .landmark-recognition-panel{margin-top:16px}
 .landmark-recognition-summary{margin:12px 0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#f8faff;color:#46536a;font-size:11px;line-height:1.7}
 .landmark-recognition-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -89,3 +89,22 @@
 .landmark-recognition-card a{font-size:10px;color:#355b91;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .landmark-recognition-note{grid-column:1/-1;margin:0;padding:9px 10px;border-left:3px solid #d7e0ef;background:#f7f9fc;color:#65738a;font-size:10px;line-height:1.65;overflow-wrap:anywhere}
 @media(max-width:780px){.landmark-recognition-results{grid-template-columns:1fr}}
+
+
+/* v0.17.0: first-run data preparation and evidence-aware candidate cards */
+.setup-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;margin:14px 0 12px;padding:14px;border:1px solid #dce5f2;border-radius:12px;background:#f8faff}
+.setup-card>div{display:flex;flex-direction:column;gap:5px}
+.setup-card b{font-size:13px;color:#24334b}
+.setup-card small{font-size:10px;line-height:1.7;color:#66748a}
+.setup-card .setup-status{grid-column:1/-1;padding-top:8px;border-top:1px solid #e7edf6}
+.map-status{margin:0 0 8px;color:#66748a;font-size:11px;line-height:1.5}
+.candidate-summary{margin:0 0 8px;padding:10px 12px;border-radius:9px;background:#f5f8fe;color:#52627b;font-size:11px;line-height:1.7}
+.candidate{grid-template-columns:34px minmax(0,1fr) auto;gap:10px;padding:13px 2px}
+.candidate-placeholder{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#e8efff;color:#3157a5;font-weight:850;font-size:12px}
+.candidate-confidence{font-weight:750;color:#5269a7}
+.candidate .score{max-width:112px;white-space:normal;line-height:1.5}
+.candidate .score small{font-weight:500;color:#8290a5;text-align:right;white-space:normal}
+.candidate:focus-visible{outline:2px solid #6687da;outline-offset:2px;border-radius:8px}
+.leaflet-container{font:12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.leaflet-control-layers{border:1px solid #d6deeb!important;border-radius:9px!important;box-shadow:0 2px 10px #17233b18!important}
+@media(max-width:560px){.setup-card{grid-template-columns:1fr}.setup-card .button{width:100%}.candidate{grid-template-columns:30px minmax(0,1fr) 78px;gap:8px}.candidate .score{font-size:10px}.candidate .score small{font-size:9px}}
