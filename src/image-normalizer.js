@@ -199,12 +199,33 @@ async function loadAvifDecoder() {
   return avifDecoderPromise;
 }
 
+async function createBitmapWithTimeout(blob, timeoutMs = 45_000) {
+  let timedOut = false;
+  const decodePromise = Promise.resolve()
+    .then(() => createImageBitmap(blob, { imageOrientation: "from-image" }))
+    .then((bitmap) => {
+      // createImageBitmap cannot be aborted. Close a bitmap that resolves after
+      // the caller has already timed out instead of leaking its decoded pixels.
+      if (timedOut) {
+        bitmap.close?.();
+        return null;
+      }
+      return bitmap;
+    });
+  try {
+    return await withTimeout(decodePromise, timeoutMs,
+      "ブラウザ画像デコードが45秒でタイムアウトしました。");
+  } catch (error) {
+    timedOut = true;
+    throw error;
+  }
+}
+
 async function decodeWithBrowser(blob) {
   let bitmapError;
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await withTimeout(createImageBitmap(blob, { imageOrientation: "from-image" }),
-        45_000, "ブラウザ画像デコードが45秒でタイムアウトしました。");
+      const bitmap = await createBitmapWithTimeout(blob, 45_000);
       if (bitmap.width > 0 && bitmap.height > 0) {
         return {
           source: bitmap,
