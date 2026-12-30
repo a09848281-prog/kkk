@@ -1,5 +1,5 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.18.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.18.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.19.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.19.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
@@ -7,8 +7,8 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.18.0";
-import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.18.0";
+} from "./landmark-engine.js?v=0.19.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.19.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -64,7 +64,7 @@ export async function preloadSceneRecognitionResources(onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.18.0",
+      cachePath: "nova-geo-tesseract-v0.19.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
@@ -259,7 +259,7 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.18.0",
+      cachePath: "nova-geo-tesseract-v0.19.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
