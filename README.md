@@ -1,4 +1,4 @@
-# NOVA GEO INTELLIGENCE v0.12.1
+# NOVA GEO INTELLIGENCE v0.14.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
@@ -17,8 +17,18 @@ The active location workflow is restricted to Japanese land polygons. It does no
 2. **GeoCLIP image features** — Decode the selected photo into local Canvas pixels and construct a Transformers.js `RawImage` directly from the RGBA pixel buffer. This avoids asking the model to decode a second image URL.
 3. **Japan land filtering** — Load the simplified 47-prefecture GeoJSON geometry in `data/japan-land.json`. Candidate GPS gallery coordinates are filtered using point-in-polygon checks, including polygon holes. Coordinates outside the Japanese land polygons are excluded.
 4. **Three-stage search** — Score the Japan-only subset of GeoCLIP's 100,000-point coordinate gallery, then refine around spatially separated top results. The second pass uses approximately 1.5 km grid spacing; the final pass uses approximately 0.3 km spacing. StreetCLIP adds a bounded grid across the full land polygons of its top three predicted prefectures; this is additive, not a hard filter. Grid spacing is not location accuracy. Grid points are kept only when they fall inside the Japan land geometry.
-5. **Evidence corroboration** — Japanese/English OCR runs locally after a low-information-image check. Only words with confidence >=75/100 that appear in both the original and Otsu-contrast views are retained. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared locally. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. Up to six KartaView frames from the top five candidate points (500 m search radius per candidate) are compared using mutual FAST+BRIEF keypoints and GeoCLIP image embeddings. When StreetCLIP is disabled, DINOv2-small adds an independent third visual check.
-6. **Evidence fusion** — GeoCLIP ranking is the baseline. A KartaView frame adds a small supporting score only when at least four mutual ORB matches and GeoCLIP cosine >=0.84 agree; when DINOv2 is active, its cosine must also be >=0.78. This is a conservative heuristic, not a calibrated probability or proven location accuracy.
+5. **Evidence corroboration** — Japanese/English OCR runs locally after a low-information-image check. Only words with confidence >=75/100 that appear in both the original and Otsu-contrast views are retained. Place-name queries are sent to Wikimedia Commons; reference thumbnails are compared locally. Top domestic candidates are checked against OpenStreetMap Overpass and public KartaView street-level photo records. Up to six KartaView frames are compared using mutual FAST+BRIEF keypoints, geometric consistency, and (when enabled) DINOv2 global and patch descriptors.
+6. **Evidence fusion** — GeoCLIP is the location candidate generator. OCR/map names, geotagged public reference images, and independently verified KartaView visual matches provide capped supporting evidence. The GSI terrain profile is shown separately and does not affect rank. This is heuristic corroboration, not a calibrated probability or proven location accuracy.
+
+## v0.14.0 accuracy and evidence pipeline
+
+- GeoCLIP remains the Japan-land-only GPS candidate generator with national, regional, and fine refinement stages.
+- DINOv2 now provides both a global image descriptor and patch-level descriptors for public reference images. Mutual nearest patch pairs are checked for coherent spatial displacement and 4×4 image coverage. This is a local patch matcher, not a trained AnyLoc/VLAD implementation.
+- FAST/BRIEF matching now retains normalized keypoint coordinates and filters mutual descriptor matches using robust geometric displacement consistency. This reduces false support from repetitive windows, trees, and road textures.
+- Commons and KartaView reference images can be checked with DINOv2 global and local descriptors. Candidate re-ranking is conservative: the extra score is only applied when the required independent image and location signals agree.
+- The top three candidates receive a five-point elevation profile from the Geospatial Information Authority of Japan (center plus north/east/south/west at roughly 220 m). Elevation and local relief are displayed for manual terrain inspection; they do not automatically change candidate rank.
+- The added GSI endpoint is experimental and can be unavailable or changed. Terrain lookup is optional and failures do not stop the primary GeoCLIP result.
+- AnyLoc and LightGlue are not claimed as bundled pretrained models in this release. The public AnyLoc project currently describes its Torch Hub interface as work-in-progress; LightGlue requires a compatible keypoint detector/descriptor and model interface, so simply adding its name or weights would not create a working browser feature.
 
 ## Image decoding and ORB
 
@@ -43,6 +53,10 @@ The active location workflow is restricted to Japanese land polygons. It does no
 - With StreetCLIP disabled, DINOv2-small ONNX Q4 (~16.9 MB) downloads only when usable KartaView frames are found. When StreetCLIP is enabled, DINOv2 is skipped to stay within the approximate 500 MB combined model-weight budget. If a reference frame is not CORS-accessible or a model fails, the app records the comparison as unavailable rather than a match.
 - StreetCLIP model card and license: https://huggingface.co/onnx-community/StreetCLIP-ONNX (CC BY-NC 4.0; non-commercial use only). Do not use it for private-photo geolocation.
 - This is not Google Street View coverage and does not provide a continuous navigable panorama. Google Street View Static API requires a key and billing-enabled project, so it is not used.
+
+## Terrain data and service limits
+
+The app queries the Geospatial Information Authority of Japan elevation API for up to three candidate points and four nearby compass directions. The elevation and hsrc values are shown as terrain context. GSI identifies this endpoint as experimental; availability and coverage vary, and requests are deliberately spaced. Terrain data is not an automatic image-to-heightmap match and does not by itself confirm a candidate.
 
 ## Network resilience and mobile stability
 
