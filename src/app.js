@@ -456,12 +456,15 @@ async function prepareOfflineResources() {
     state.geoReady = false;
     setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
     const cachedCoordinates = Number(assets.coordinateCacheStats?.total) || 0;
+    const nationwideGridCount = Number(assets.nationwideGridEntries) || 0;
     if (status) status.textContent = "準備完了 · AIモデル約" + assets.modelWeightsEstimateMB
       + " MB + OCR・地理データ + 全国GPS座標特徴 " + cachedCoordinates.toLocaleString()
-      + "件。ブラウザ保存領域 " + (persistent ? "永続化許可あり" : "ブラウザ設定に依存") + "。";
+      + "件（うち全国格子 " + nationwideGridCount.toLocaleString()
+      + "地点）。ブラウザ保存領域 " + (persistent ? "永続化許可あり" : "ブラウザ設定に依存") + "。";
     setProgress(100, "初回ダウンロード完了。次回からAIモデルは端末内キャッシュを利用します。",
       "モデル重み概算 " + assets.modelWeightsEstimateMB + " MB · GPSギャラリー "
-      + assets.galleryEntries.toLocaleString() + "点 · 座標特徴 "
+      + assets.galleryEntries.toLocaleString() + "点 · 全国格子 "
+      + nationwideGridCount.toLocaleString() + "地点 · 座標特徴 "
       + cachedCoordinates.toLocaleString() + "件を保存 · OCR 日本語/英語 · "
       + formatBytes(addedBytes) + " 保存");
     toast("初回AI・地理データの準備が完了しました。");
