@@ -330,7 +330,7 @@ function makeFastBriefFallback(canvas, maxPoints = 800) {
   if (width < 20 || height < 20) {
     return {
       keypoints: 0, descriptorRows: 0, descriptorColumns: 32,
-      descriptors: new Uint8Array(0), keypoints: [], imageWidth: width, imageHeight: height,
+      descriptors: new Uint8Array(0), keypointPositions: [], imageWidth: width, imageHeight: height,
       engine: "FAST + oriented BRIEF / JavaScript fallback", fallback: true
     };
   }
@@ -432,7 +432,7 @@ function makeFastBriefFallback(canvas, maxPoints = 800) {
     descriptorRows: selected.length,
     descriptorColumns: 32,
     descriptors,
-    keypoints: selected.map((point) => ({ x: point.x / width, y: point.y / height })),
+    keypointPositions: selected.map((point) => ({ x: point.x / width, y: point.y / height })),
     imageWidth: width,
     imageHeight: height,
     engine: "FAST-9 + oriented BRIEF-256 / JavaScript fallback",
