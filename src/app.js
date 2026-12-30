@@ -1072,6 +1072,8 @@ async function compareLandmarks() {
     // The separate CLIP head recognizes named landmarks from the image itself.
     // It never rewrites GeoCLIP coordinates or claims the landmark anchor is the camera position.
     try {
+      const qaClassifier = typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
+        ? window.__NOVA_GEO_QA_HOOKS__.landmarkClassifier : undefined;
       const recognition = await recognizePublicLandmarks(
         state.analysis.canvas,
         state.landmarks,
@@ -1081,7 +1083,8 @@ async function compareLandmarks() {
             || info.status === "landmark-clip-retry" || info.progress !== undefined) {
             setProgress(79, info.message || "ランドマーク画像を説明文と比較中…");
           }
-        }
+        },
+        qaClassifier ? { classifier: qaClassifier } : {}
       );
       state.landmarkRecognition = recognition;
       renderPublicLandmarkRecognition(recognition);
