@@ -1032,7 +1032,12 @@ function renderCandidates(results) {
 
   const summary = document.createElement("p");
   summary.className = "candidate-summary";
-  summary.textContent = "候補 " + results.length + "件。『未検証』はAIの類似度順位だけで、撮影地を確認できていない状態です。地図上の番号と下の候補番号は対応しています。";
+  const isInitialList = results.every((item) => !item.evidence);
+  const referenceCount = results.filter((item) => item.referenceGps).length;
+  summary.textContent = isInitialList
+    ? "初期AI候補 " + results.length + "件を先に表示しています。まだGeoCLIPの類似度順位です。追加の地図・道路写真・地名照合後に順位を更新します。"
+    : "最終候補 " + results.length + "件。GPS付き公開参照写真 " + referenceCount
+      + "件。『未検証』はAI類似度だけで、撮影地点を確認できていない状態です。地図番号と候補番号は対応しています。";
   candidateResults.append(summary);
 
   results.forEach((item, index) => {
@@ -1282,7 +1287,7 @@ async function compareLandmarks() {
     let regionalReport = null;
     try {
       setProgress(92, "⑥ 市区町村・交差点・道路・公共施設を追加調査中…",
-        "GeoCLIP上位10候補から離れた最大5地点を選び、別地域も再検証します。");
+        "GeoCLIP上位候補から離れた最大3地点を選び、別地域も再検証します。");
       await yieldToBrowser();
       regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 10), (info) => {
         if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
@@ -1415,7 +1420,7 @@ async function initMap() {
     maxNativeZoom: 18,
     attribution: '<a href="https://maps.gsi.go.jp/">国土地理院・地理院タイル</a>'
   });
-  const gsiPhotoLayer = L.tileLayer("https://maps.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+  const gsiPhotoLayer = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
     minZoom: 2,
     maxZoom: 18,
     maxNativeZoom: 18,
@@ -1430,15 +1435,29 @@ async function initMap() {
 
   const mapStatus = $("mapStatus");
   let tileLoaded = false;
+  let usedOsmFallback = false;
   gsiStandard.on("tileload", () => {
     tileLoaded = true;
     if (mapStatus) mapStatus.textContent = "地図タイルを表示中 · 国土地理院";
   });
+  osmLayer.on("tileload", () => {
+    if (mapStatus) mapStatus.textContent = usedOsmFallback
+      ? "地図タイルを表示中 · OpenStreetMap（自動切替）"
+      : "地図タイルを表示中 · OpenStreetMap";
+  });
   gsiStandard.on("tileerror", () => {
-    if (!tileLoaded && mapStatus) mapStatus.textContent = "国土地理院タイルに接続できません。レイヤーからOpenStreetMapも試せます。";
+    if (!tileLoaded && !usedOsmFallback) {
+      usedOsmFallback = true;
+      map.removeLayer(gsiStandard);
+      osmLayer.addTo(map);
+      if (mapStatus) mapStatus.textContent = "国土地理院タイルに接続できないため、OpenStreetMapへ自動切替しました。";
+    }
   });
   gsiPhotoLayer.on("tileerror", () => {
-    if (mapStatus) mapStatus.textContent = "航空写真を取得できません。標準地図へ戻してください。";
+    if (mapStatus) mapStatus.textContent = "航空写真を取得できません。標準地図またはOpenStreetMapへ戻してください。";
+  });
+  osmLayer.on("tileerror", () => {
+    if (usedOsmFallback && mapStatus) mapStatus.textContent = "地図タイルの取得に失敗しました。通信環境を確認してください。";
   });
   gsiStandard.addTo(map);
   L.control.layers({
