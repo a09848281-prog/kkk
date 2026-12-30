@@ -100,29 +100,51 @@ function withTimeout(promise, milliseconds, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function loadClassicScript(sources, globalName, timeoutMs = 45_000) {
-  return new Promise(async (resolve, reject) => {
-    if (window[globalName]) return resolve(window[globalName]);
-    let lastError;
-    for (const source of sources) {
-      try {
-        await withTimeout(new Promise((scriptResolve, scriptReject) => {
-          const script = document.createElement("script");
-          script.src = source;
-          script.async = true;
-          script.crossOrigin = "anonymous";
-          script.onload = () => scriptResolve();
-          script.onerror = () => scriptReject(new Error("変換ライブラリを取得できません: " + new URL(source).host));
-          document.head.append(script);
-        }), timeoutMs, "画像変換ライブラリの取得がタイムアウトしました。");
-        if (window[globalName]) return resolve(window[globalName]);
-        lastError = new Error("ライブラリは読み込まれましたが " + globalName + " が見つかりません。");
-      } catch (error) {
-        lastError = error;
-      }
+async function loadClassicScript(sources, globalName, timeoutMs = 45_000) {
+  if (window[globalName]) return window[globalName];
+  let lastError;
+  for (const source of sources) {
+    try {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          script.onload = null;
+          script.onerror = null;
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          script.remove();
+          reject(new Error("画像変換ライブラリの取得がタイムアウトしました: " + new URL(source).host));
+        }, timeoutMs);
+        script.src = source;
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.onload = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve();
+        };
+        script.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          script.remove();
+          reject(new Error("変換ライブラリを取得できません: " + new URL(source).host));
+        };
+        document.head.append(script);
+      });
+      if (window[globalName]) return window[globalName];
+      lastError = new Error("ライブラリは読み込まれましたが " + globalName + " が見つかりません。");
+    } catch (error) {
+      lastError = error;
     }
-    reject(lastError || new Error("画像変換ライブラリを読み込めませんでした。"));
-  });
+  }
+  throw lastError || new Error("画像変換ライブラリを読み込めませんでした。");
 }
 
 async function loadHeicConverter() {
