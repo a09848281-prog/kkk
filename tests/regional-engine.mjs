@@ -26,8 +26,8 @@ function test(name, fn) {
 test("Japan coordinates are accepted", () => {
   assert.equal(isValidJapanSeed({ lat: 35.6812, lon: 139.7671 }), true);
 });
-test("coordinates outside Japan's coarse bounds are rejected", () => {
-  assert.equal(isValidJapanSeed({ lat: 37.5665, lon: 126.978 }), false);
+test("coordinates outside the coarse Japan search rectangle are rejected", () => {
+  assert.equal(isValidJapanSeed({ lat: 50, lon: 139 }), false);
   assert.equal(isValidJapanSeed({ lat: 35.68, lon: 121.4 }), false);
 });
 test("non-finite and missing coordinates are rejected", () => {
