@@ -1088,7 +1088,7 @@ const COORDINATE_EMBEDDING_DB = "nova-geo-coordinate-embeddings-v1";
 const COORDINATE_EMBEDDING_STORE = "location-vectors";
 const COORDINATE_EMBEDDING_MODEL_VERSION = "geoclip-large-patch14-v1";
 
-function coordinateEmbeddingKey(point) {
+export function coordinateEmbeddingKey(point) {
   return COORDINATE_EMBEDDING_MODEL_VERSION + ":"
     + Number(point.lat).toFixed(5) + "," + Number(point.lon).toFixed(5);
 }
