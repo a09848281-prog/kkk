@@ -3,7 +3,7 @@ import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=
 
 export const REGIONAL_ENGINE_VERSION = "0.15.0";
 export const REGIONAL_LIMITS = Object.freeze({
-  maxSeeds: 3,
+  maxSeeds: 5,
   maxElements: 5000,
   maxIntersections: 500,
   maxBuildings: 500,
