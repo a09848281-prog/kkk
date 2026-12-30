@@ -403,7 +403,7 @@ check("KartaView evidence requires ORB, GeoCLIP and DINOv2 image agreement", () 
   assert.equal(ranked[0].id, "street-b");
   assert.equal(ranked[0].evidence.streetVisualMatches, 1);
   assert.equal(ranked[0].evidence.streetViewPoints, 8);
-  assert.equal(ranked[0].evidenceStrength, "独立根拠で補強");
+  assert.equal(ranked[0].evidenceStrength, "候補周辺の公開写真と視覚一致");
 });
 
 check("Evidence fusion preserves GeoCLIP order without corroborating evidence", () => {
@@ -412,7 +412,7 @@ check("Evidence fusion preserves GeoCLIP order without corroborating evidence", 
     { id: "b", lat: 1, lon: 1, geoRank: 2 }
   ]);
   assert.deepEqual(ranked.map((item) => item.id), ["a", "b"]);
-  assert.equal(ranked[0].evidenceStrength, "GeoCLIP順位のみ");
+  assert.equal(ranked[0].evidenceStrength, "未検証 — AI類似度の順位のみ");
 });
 
 check("OSM feature summary counts buildings and matches OCR names", () => {
