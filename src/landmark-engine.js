@@ -299,7 +299,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
 }
 
 export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
-export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312;
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4;
 
 export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
   if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
