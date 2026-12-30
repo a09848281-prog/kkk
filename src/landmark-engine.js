@@ -15,7 +15,7 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.10.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetch(new URL("../data/landmarks.json?v=0.11.0", import.meta.url), { cache: "no-cache" });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
@@ -451,7 +451,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.10.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.11.0", import.meta.url);
     const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
       "日本の陸地境界データ取得が45秒でタイムアウトしました。");
     if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
