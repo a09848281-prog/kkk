@@ -1,11 +1,11 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.10.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.11.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
   loadDinoVprModel,
   extractDinoVprEmbedding,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.10.0";
+} from "./landmark-engine.js?v=0.11.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
