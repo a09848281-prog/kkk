@@ -1,8 +1,8 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.12.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.12.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.12.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.12.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.12.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.12.1";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.12.1";
+import { parsePhotoMetadata } from "./metadata.js?v=0.12.1";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.12.1";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.12.1";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -672,7 +672,7 @@ async function compareLandmarks() {
 
     if (!state.geoReady) {
       setProgress(7, "③ GeoCLIPの初回モデルを取得・初期化中…",
-        "約237 MB · 初回のみ。次回はブラウザキャッシュを利用します。");
+        "約190 MB · 初回のみ。次回はブラウザキャッシュを利用します。");
       await yieldToBrowser();
     } else {
       setProgress(8, "③ GeoCLIPモデルは読み込み済みです。推論を開始します…");
@@ -763,7 +763,8 @@ async function compareLandmarks() {
     window.setTimeout(clearProgress, 10000);
   } catch (error) {
     const message = error?.message || String(error);
-    candidateResults.textContent = "位置推定に失敗しました: " + message;
+    candidateResults.textContent = "位置推定に失敗しました: " + message
+      + "\n通信エラーの場合は、回線を切り替えるか、数分後に再試行してください。";
     candidateResults.className = "candidate-list empty-state";
     setProgress(0, "位置推定エラー", message);
     setMetric("dinoStatus", state.geoReady ? "準備完了" : "初期化失敗");
@@ -1008,14 +1009,23 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
+  const startupWarnings = [];
   try {
     state.landmarks = await loadLandmarks();
-    runtimeStatus.textContent = "端末内処理 · WASM CPU";
-    $("analysisState").textContent = "待機中";
+  } catch {
+    state.landmarks = [];
+    startupWarnings.push("補助ランドマークは未取得です。GPSモデル単独で続行できます。");
+  }
+  $("analysisState").textContent = "待機中";
+  try {
     await initMap();
-  } catch (error) {
-    runtimeStatus.textContent = "一部機能を初期化できません";
-    toast(error.message || "初期化に失敗しました。");
+  } catch {
+    startupWarnings.push("地図を初期化できませんでした。写真解析は継続できます。");
+  }
+  runtimeStatus.textContent = startupWarnings.length
+    ? "一部の補助機能はオフライン" : "端末内処理 · WASM CPU";
+  if (startupWarnings.length) {
+    setProgress(0, "起動しました。一部の補助機能は利用できません。", startupWarnings.join(" "));
   }
 }
 

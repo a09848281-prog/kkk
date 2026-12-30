@@ -1,4 +1,4 @@
-# NOVA GEO INTELLIGENCE v0.12.0
+# NOVA GEO INTELLIGENCE v0.12.1
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
@@ -43,6 +43,13 @@ The active location workflow is restricted to Japanese land polygons. It does no
 - With StreetCLIP disabled, DINOv2-small ONNX Q4 (~16.9 MB) downloads only when usable KartaView frames are found. When StreetCLIP is enabled, DINOv2 is skipped to stay within the approximate 500 MB combined model-weight budget. If a reference frame is not CORS-accessible or a model fails, the app records the comparison as unavailable rather than a match.
 - StreetCLIP model card and license: https://huggingface.co/onnx-community/StreetCLIP-ONNX (CC BY-NC 4.0; non-commercial use only). Do not use it for private-photo geolocation.
 - This is not Google Street View coverage and does not provide a continuous navigable panorama. Google Street View Static API requires a key and billing-enabled project, so it is not used.
+
+## Network resilience and mobile stability
+
+- Temporary HTTP 408/425/429/5xx and browser network failures use bounded retries with exponential backoff, per-attempt timeouts, and Retry-After support. Permanent client errors such as 404 are not retried.
+- Transformers.js uses one shared import promise to prevent overlapping CDN imports. Model files, GPS gallery data, and Japan boundary data use bounded retry behavior and browser caching.
+- Public Commons/KartaView JSON and reference-image requests use bounded retries. KartaView requests are limited to two concurrent API calls to reduce bursts on mobile networks. OpenStreetMap retains its secondary endpoint as a fallback.
+- Startup no longer depends on the optional landmark catalogue or map service. If either is unavailable, photo analysis can still start. External reference-service failures must not erase already-computed GeoCLIP candidates.
 
 ## Important accuracy limits
 

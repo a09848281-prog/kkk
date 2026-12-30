@@ -1,11 +1,12 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.12.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.12.1";
+import { fetchWithRetry } from "./network.js?v=0.12.1";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
   loadDinoVprModel,
   extractDinoVprEmbedding,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.12.0";
+} from "./landmark-engine.js?v=0.12.1";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -283,19 +284,12 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
 }
 
 async function fetchJson(url, timeoutMs = 25000) {
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const response = await fetch(url, {
-      mode: "cors",
-      signal: controller?.signal,
-      headers: { Accept: "application/json" }
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return await response.json();
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  const response = await fetchWithRetry(url, {
+    mode: "cors", headers: { Accept: "application/json" }
+  }, { attempts: 2, timeoutMs, baseDelayMs: 450, maxDelayMs: 1800 });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return withTimeout(response.json(), timeoutMs,
+    "JSON応答の読み込みが " + Math.round(timeoutMs / 1000) + " 秒でタイムアウトしました。");
 }
 
 function metadataValue(metadata, key) {
@@ -467,7 +461,9 @@ async function canvasFromRemoteImage(url) {
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
   try {
-    const response = await fetch(url, { mode: "cors", signal: controller?.signal });
+    const response = await fetchWithRetry(url, { mode: "cors" }, {
+      attempts: 2, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1200
+    });
     if (!response.ok) throw new Error("画像HTTP " + response.status);
     const blob = await response.blob();
     const bitmap = await createImageBitmap(blob);
@@ -603,13 +599,13 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
       const timer = controller ? setTimeout(() => controller.abort(), 35000) : null;
       let response;
       try {
-        response = await fetch(endpoint, {
+        response = await fetchWithRetry(endpoint, {
           method: "POST",
           mode: "cors",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
           body: "data=" + encodeURIComponent(query),
           signal: controller?.signal
-        });
+        }, { attempts: 1, timeoutMs: 32000 });
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -716,7 +712,11 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
   const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
     .slice(0, 5);
   if (!points.length) return [];
-  const responses = await Promise.all(points.map(async (candidate, index) => {
+  const responses = [];
+  // Avoid five simultaneous public API requests from a mobile browser.
+  for (let batchStart = 0; batchStart < points.length; batchStart += 2) {
+    const batch = await Promise.all(points.slice(batchStart, batchStart + 2).map(async (candidate, localIndex) => {
+    const index = batchStart + localIndex;
     const params = new URLSearchParams({
       lat: candidate.lat.toFixed(6),
       lng: candidate.lon.toFixed(6),
@@ -740,7 +740,9 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
       });
       return [];
     }
-  }));
+    }));
+    responses.push(...batch);
+  }
   const merged = new Map();
   for (const item of responses.flat()) {
     const current = merged.get(item.id);

@@ -1,4 +1,7 @@
+import { fetchWithRetry } from "./network.js?v=0.12.1";
+
 let geoModelsPromise;
+let transformersModulePromise;
 let galleryPromise;
 let dinoVprPromise;
 const TRANSFORMERS_SOURCES = [
@@ -65,9 +68,11 @@ const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.12.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetchWithRetry(new URL("../data/landmarks.json?v=0.12.1", import.meta.url),
+    { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400 });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
-  const items = await response.json();
+  const items = await withTimeout(response.json(), 20000,
+    "補助ランドマーク一覧の読み込みが20秒でタイムアウトしました。");
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
     && typeof item.name === "string" && typeof item.region === "string"
@@ -94,24 +99,26 @@ function progress(onProgress, status, message, extra = {}) {
 }
 
 async function importTransformers(onProgress) {
-  const failures = [];
-  for (const source of TRANSFORMERS_SOURCES) {
-    try {
-      progress(onProgress, "runtime", "Transformers.js 3.8.1を取得中: " + new URL(source).host);
-      const module = await withTimeout(
-        import(source),
-        30000,
-        "Transformers.jsの取得が30秒でタイムアウトしました: " + new URL(source).host
-      );
-      const required = ["AutoModel", "AutoProcessor", "RawImage", "Tensor"];
-      const missing = required.filter((key) => !module[key]);
-      if (missing.length) throw new Error("必要なAI APIがありません: " + missing.join(", "));
-      return module;
-    } catch (error) {
-      failures.push(source + ": " + (error?.message || String(error)));
+  if (transformersModulePromise) return transformersModulePromise;
+  transformersModulePromise = (async () => {
+    const failures = [];
+    for (const source of TRANSFORMERS_SOURCES) {
+      try {
+        progress(onProgress, "runtime", "Transformers.js 3.8.1を取得中: " + new URL(source).host);
+        const module = await withTimeout(import(source), 45000,
+          "Transformers.jsの取得が45秒でタイムアウトしました: " + new URL(source).host);
+        const required = ["AutoModel", "AutoProcessor", "RawImage", "Tensor"];
+        const missing = required.filter((key) => !module[key]);
+        if (missing.length) throw new Error("必要なAI APIがありません: " + missing.join(", "));
+        return module;
+      } catch (error) {
+        failures.push(source + ": " + (error?.message || String(error)));
+      }
     }
-  }
-  throw new Error("AIランタイムの取得に失敗しました。CDN・通信制限・コンテンツブロッカーを確認してください。 " + failures.join(" | "));
+    throw new Error("AIランタイムの取得に失敗しました。CDN・通信制限・コンテンツブロッカーを確認してください。 "
+      + failures.join(" | "));
+  })().catch((error) => { transformersModulePromise = null; throw error; });
+  return transformersModulePromise;
 }
 
 function configureRuntime(env) {
@@ -125,23 +132,9 @@ function configureRuntime(env) {
     env.backends.onnx.wasm.numThreads = 1;
   }
 
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  env.fetch = async (input, options = {}) => {
-    let lastError;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const response = await nativeFetch(input, options);
-        if (response.ok || (response.status < 500 && response.status !== 429)) return response;
-        lastError = new Error("HTTP " + response.status);
-        try { await response.body?.cancel(); } catch { /* ignored */ }
-      } catch (error) {
-        lastError = error;
-      }
-      if (options.signal?.aborted) throw new Error("モデル取得がキャンセルされました。");
-      if (attempt < 2) await delay(600 * (attempt + 1));
-    }
-    throw new Error("モデルの取得に3回失敗しました: " + (lastError?.message || String(lastError)));
-  };
+  env.fetch = (input, options = {}) => fetchWithRetry(input, options, {
+    attempts: 4, timeoutMs: 60000, baseDelayMs: 800, maxDelayMs: 8000
+  });
 }
 
 function modelProgress(onProgress, modelName) {
@@ -451,20 +444,12 @@ async function loadCoordinateGallery() {
     ];
     for (const url of urls) {
       try {
-        let response;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            response = await withTimeout(fetch(url, { mode: "cors", cache: "force-cache" }), 45000,
-              "GPSギャラリー取得が45秒でタイムアウトしました。");
-            if (response.ok) break;
-            throw new Error("HTTP " + response.status);
-          } catch (error) {
-            failures.push(url + ": " + (error?.message || String(error)));
-            if (attempt < 2) await delay(500 * (attempt + 1));
-          }
-        }
-        if (!response?.ok) continue;
-        const data = await response.json();
+        const response = await fetchWithRetry(url, { mode: "cors", cache: "force-cache" }, {
+          attempts: 3, timeoutMs: 60000, baseDelayMs: 700, maxDelayMs: 5000
+        });
+        if (!response.ok) throw new Error("GPSギャラリー HTTP " + response.status);
+        const data = await withTimeout(response.json(), 90000,
+          "GPSギャラリーの読み込みが90秒でタイムアウトしました。");
         if (!Array.isArray(data) || data.length < 1000) {
           throw new Error("GPSギャラリーの形式または件数が正しくありません。");
         }
@@ -551,11 +536,13 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.12.0", import.meta.url);
-    const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
-      "日本の陸地境界データ取得が45秒でタイムアウトしました。");
+    const url = new URL("../data/japan-land.json?v=0.12.1", import.meta.url);
+    const response = await fetchWithRetry(url, { cache: "force-cache" }, {
+      attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
+    });
     if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
-    const data = await response.json();
+    const data = await withTimeout(response.json(), 30000,
+      "日本の陸地境界データの読み込みが30秒でタイムアウトしました。");
     if (data?.type !== "FeatureCollection" || !Array.isArray(data.features) || data.features.length < 40) {
       throw new Error("日本の陸地境界データの形式が正しくありません。");
     }

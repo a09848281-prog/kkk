@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fetchWithRetry } from "../src/network.js";
 import { readFileSync } from "node:fs";
 import {
   makeFastBriefFallback
@@ -578,5 +579,43 @@ check("StreetCLIP prefecture coverage grid stays inside the selected polygon", (
   assert.ok(grid.every((point) => point.stage === "StreetCLIP地域再探索"));
   assert.ok(grid.every((point) => point.lat >= 35 && point.lat <= 36 && point.lon >= 138 && point.lon <= 139));
   assert.equal(createPrefectureCoverageGrid(["北海道"], polygons).length, 0);
+});
+await checkAsync("network helper retries HTTP 503 then succeeds", async () => {
+  let calls = 0;
+  const response = await fetchWithRetry("https://example.invalid/data", {}, {
+    attempts: 3, timeoutMs: 5000, baseDelayMs: 0, maxDelayMs: 0,
+    fetchImpl: async () => {
+      calls++;
+      return calls === 1 ? new Response("busy", { status: 503 })
+        : new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+});
+await checkAsync("network helper retries a dropped connection", async () => {
+  let calls = 0;
+  const response = await fetchWithRetry("https://example.invalid/data", {}, {
+    attempts: 3, timeoutMs: 5000, baseDelayMs: 0, maxDelayMs: 0,
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return new Response("ok", { status: 200 });
+    }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+});
+await checkAsync("network helper does not retry permanent HTTP 404", async () => {
+  let calls = 0;
+  const response = await fetchWithRetry("https://example.invalid/missing", {}, {
+    attempts: 4, timeoutMs: 5000, baseDelayMs: 0,
+    fetchImpl: async () => {
+      calls++;
+      return new Response("missing", { status: 404 });
+    }
+  });
+  assert.equal(response.status, 404);
+  assert.equal(calls, 1);
 });
 console.log("NOVA GEO unit tests passed:", unitChecks.length, "checks.");
