@@ -2,9 +2,9 @@ import {
   loadPublicLandmarkClassifier,
   releasePublicLandmarkClassifier,
   isJapanCoordinate
-} from "./landmark-engine.js?v=0.17.0";
+} from "./landmark-engine.js?v=0.18.0";
 
-export const LANDMARK_RECOGNITION_VERSION = "0.17.0";
+export const LANDMARK_RECOGNITION_VERSION = "0.18.0";
 export const LANDMARK_PROMPT_MODES = Object.freeze([
   { id: "photograph", template: "A photograph of {}." },
   { id: "illustration", template: "An illustration or drawing of {}." }
