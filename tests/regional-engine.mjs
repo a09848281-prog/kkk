@@ -198,6 +198,34 @@ test("missing building heights are null, not zero", () => {
   assert.equal(result.buildings[0].height, null);
   assert.equal(result.buildings[0].levels, null);
 });
+test("intersection count reports all discovered candidates when display list is capped", () => {
+  const elements = [];
+  for (let index = 0; index < 501; index++) {
+    const junction = 100000 + index;
+    const lat = 35 + index * 0.0001;
+    const lon = 139;
+    for (let arm = 0; arm < 3; arm++) {
+      const wayId = index * 3 + arm + 1;
+      elements.push({
+        type: "way",
+        id: wayId,
+        nodes: [wayId + 900000, junction],
+        geometry: [{ lat: lat + 0.0002, lon: lon + arm * 0.0002 }, { lat, lon }],
+        tags: { highway: "residential" }
+      });
+    }
+  }
+  const result = extractRegionalFeatures(elements);
+  assert.equal(result.counts.intersections, 501);
+  assert.equal(result.intersections.length, REGIONAL_LIMITS.maxIntersections);
+  assert.equal(result.intersectionTruncated, true);
+  assert.equal(result.truncated, true);
+});
+test("administrative query includes multipolygon building relations and ways", () => {
+  const query = buildRegionalOverpassQuery({ lat: 35.68, lon: 139.76 }, { relationId: 123 });
+  assert.match(query, /nwr\["building"\]/);
+});
+
 test("building type and colour aggregates include records beyond displayed detail cap", () => {
   const elements = Array.from({ length: 510 }, (_, index) => ({
     type: "way", id: index + 1, center: { lat: 35, lon: 139 },
@@ -321,6 +349,22 @@ test("KartaView latitude/longitude fields are linked to their nearest intersecti
   assert.equal(report.streetReferences.length, 1);
   assert.equal(report.streetReferences[0].intersectionId, "j1");
   assert.ok(report.streetReferences[0].distanceMeters < 100);
+});
+test("street evidence helper tolerates a missing summary object", () => {
+  const report = { regions: [{ features: { intersections: [] } }] };
+  assert.doesNotThrow(() => attachRegionalStreetEvidence(report, []));
+  assert.equal(report.summary.streetReferences, 0);
+});
+test("duplicate street-photo IDs are not attached more than once", () => {
+  const report = {
+    regions: [{ features: { intersections: [{ id: "j1", lat: 35.6812, lon: 139.7671 }] } }]
+  };
+  const photos = [
+    { id: "same", latitude: 35.6813, longitude: 139.7672 },
+    { id: "same", latitude: 35.6813, longitude: 139.7672 }
+  ];
+  attachRegionalStreetEvidence(report, photos);
+  assert.equal(report.streetReferences.length, 1);
 });
 test("KartaView photos outside Japan are ignored", () => {
   const report = { regions: [{ features: { intersections: [{ id: "j", lat: 35.68, lon: 139.76 }] } }], summary: {} };
