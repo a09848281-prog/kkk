@@ -12,7 +12,7 @@ Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 - The recognition model is lazy-loaded and released after the two prompt passes. The selected integrated Q4 ONNX file, `model_q4.onnx`, is approximately 189.4 MB. The combined model-weight estimate for GeoCLIP + DINOv2 + CLIP is around 397 MB; tokenizer/configuration assets, WASM runtime, browser caches and peak working memory are additional and vary by device. Q4 is chosen over Q4F16 for CPU/WASM compatibility; FP16-oriented quantization is better suited to supported GPU execution and may be slow or unsupported on CPU.
 - The CLIP model repository displays an MIT license. This does not automatically clear every upstream training dataset, every dependency or downstream data use. See `THIRD_PARTY_NOTICES.md` and review the exact model files before commercial distribution.
 - CLIP scores are relative to the candidate labels and prompt template; they are not calibrated probabilities, proof of landmark identity, camera location, or GPS accuracy. A drawing with simplified or stylized features may still be misclassified. Confirm the returned landmark using the comparison prompts and map context.
-- Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~312 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
+- Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~189.4 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
 
 
 
