@@ -1,4 +1,4 @@
-import { fetchJsonWithRetry } from "./network.js?v=0.14.0";
+import { fetchJsonWithRetry } from "./network.js?v=0.16.0";
 
 const GSI_ELEVATION_ENDPOINT = "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php";
 
