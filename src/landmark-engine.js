@@ -12,6 +12,7 @@ const TRANSFORMERS_SOURCES = [
 const MODEL_ID = "Xenova/geoclip-large-patch14";
 const DINO_VPR_MODEL_ID = "onnx-community/dinov2-small-ONNX";
 const STREETCLIP_MODEL_ID = "onnx-community/StreetCLIP-ONNX";
+const ALLOW_NONCOMMERCIAL_MODELS = false;
 const JAPAN_PREFECTURE_CHOICES = Object.freeze([
   { name: "北海道", label: "Sapporo, Hokkaido, Japan", lat: 43.0618, lon: 141.3545 },
   { name: "青森県", label: "Aomori, Aomori, Japan", lat: 40.8244, lon: 140.74 },
@@ -1110,7 +1111,12 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   }
 
   let streetClipPredictions = [];
-  if (options.useStreetClip === true) {
+  const useStreetClip = options.useStreetClip === true && ALLOW_NONCOMMERCIAL_MODELS;
+  if (options.useStreetClip === true && !ALLOW_NONCOMMERCIAL_MODELS) {
+    progress(onProgress, "streetclip-disabled",
+      "StreetCLIPはCC BY-NC 4.0のため、この商用利用想定ビルドでは無効です。");
+  }
+  if (useStreetClip) {
     try { streetClipPredictions = await classifyJapanPrefectures(imageInput, onProgress); }
     catch (error) {
       progress(onProgress, "streetclip-warning",
