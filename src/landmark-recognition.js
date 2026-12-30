@@ -143,6 +143,16 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
   };
 }
 
+function withRecognitionTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 function makeLetterboxedCanvas(source, size = 336) {
   if (!source || !Number.isFinite(Number(source.width)) || !Number.isFinite(Number(source.height))
     || source.width < 1 || source.height < 1) {
@@ -202,9 +212,13 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
         message: (mode.id === "photograph" ? "写真向け" : "イラスト向け")
           + "の説明文でランドマークを比較中… " + (index + 1) + " / " + LANDMARK_PROMPT_MODES.length
       });
-      const output = await classifier(image, labels, {
-        hypothesis_template: mode.template
-      });
+      const output = await withRecognitionTimeout(
+        classifier(image, labels, { hypothesis_template: mode.template }),
+        Number.isFinite(options.inferenceTimeoutMs)
+          ? Math.max(10000, Math.min(180000, options.inferenceTimeoutMs)) : 90000,
+        (mode.id === "photograph" ? "写真" : "イラスト")
+          + "ランドマーク照合がタイムアウトしました。"
+      );
       styleResults[mode.id] = normalizeClassifierRows(output);
     }
 
