@@ -15,6 +15,7 @@ v0.16.0 also carries forward the v0.15.1 geocoding hotfix: public Nominatim reve
 - The CLIP model repository displays an MIT license. This does not automatically clear every upstream training dataset, every dependency or downstream data use. See `THIRD_PARTY_NOTICES.md` and review the exact model files before commercial distribution.
 - CLIP scores are relative to the candidate labels and prompt template; they are not calibrated probabilities, proof of landmark identity, camera location, or GPS accuracy. A drawing with simplified or stylized features may still be misclassified. Confirm the returned landmark using the comparison prompts and map context.
 - Browser QA uses an injected deterministic classifier to test the image/illustration display path without downloading the ~189.4 MB CLIP model on every CI run. That test validates wiring and score presentation, not real-model recognition accuracy.
+- A separate real-model benchmark was run in Chromium against the unlabeled bundled Tokyo Tower illustration fixture. The actual Q4 CLIP model ranked 東京タワー first overall and first among Japanese landmarks: illustration prompt score 0.6630, photograph prompt score 0.5387, both prompts rank 1; Eiffel Tower was the top outside-Japan distractor at 0.3514. This is one synthetic illustration fixture, not a broad accuracy benchmark. [GitHub Actions run](https://github.com/a09848281-prog/kkk/actions/runs/52769204167).
 
 
 
