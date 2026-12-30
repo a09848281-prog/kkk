@@ -2,8 +2,6 @@ name: Real CLIP Landmark Benchmark
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/landmark-recognition-v016]
 
 permissions:
   contents: read
