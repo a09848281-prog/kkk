@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/unit.mjs && node tests/smoke.mjs && node tests/regional-engine.mjs && node tests/audit-100.mjs && node tests/landmark-recognition.mjs && node tests/evidence-fusion.mjs && node tests/coordinate-cache.mjs && node tests/offline-preload.mjs",
+    "test": "node tests/unit.mjs && node tests/smoke.mjs && node tests/regional-engine.mjs && node tests/audit-100.mjs && node tests/landmark-recognition.mjs && node tests/evidence-fusion.mjs && node tests/coordinate-cache.mjs && node tests/nationwide-grid.mjs && node tests/offline-preload.mjs",
     "test:browser": "node tests/browser-qa.mjs"
   },
   "devDependencies": {
