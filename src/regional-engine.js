@@ -21,6 +21,7 @@ const CACHE_PREFIX = "nova-geo-regional-v1:";
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 let nominatimQueue = Promise.resolve();
 let lastNominatimRequestAt = 0;
+let lastOverpassRequestAt = 0;
 
 function clamp(value, min, max, fallback) {
   const number = Number(value);
@@ -231,8 +232,12 @@ export function buildRegionalOverpassQuery(seed, options = {}) {
 
 async function requestOverpass(query, onProgress) {
   const failures = [];
+  let lastPartial = null;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
+      const wait = Math.max(0, 1050 - (Date.now() - lastOverpassRequestAt));
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      lastOverpassRequestAt = Date.now();
       onProgress({ status: "regional-osm", message: "OpenStreetMapの道路・建物・交差点候補を取得中: " + new URL(endpoint).host });
       const payload = await fetchJsonWithRetry(endpoint, {
         method: "POST",
@@ -250,17 +255,23 @@ async function requestOverpass(query, onProgress) {
       });
       if (Array.isArray(payload?.elements)) {
         const remark = String(payload.remark || "").trim();
-        return {
-          payload, endpoint,
-          error: remark ? "Overpassから部分応答の警告が返されました: " + remark.slice(0, 500) : ""
-        };
+        if (remark) {
+          failures.push(new URL(endpoint).host + ": 部分応答 " + remark.slice(0, 350));
+          lastPartial = { payload, endpoint };
+          continue;
+        }
+        return { payload, endpoint, error: "" };
       }
       failures.push(new URL(endpoint).host + ": 応答形式が不正");
     } catch (error) {
       failures.push(new URL(endpoint).host + ": " + (error?.message || String(error)));
     }
   }
-  return { payload: null, endpoint: "", error: failures.join(" / ") };
+  return {
+    payload: lastPartial?.payload || null,
+    endpoint: lastPartial?.endpoint || "",
+    error: failures.join(" / ")
+  };
 }
 
 function getElementCoordinate(element) {
@@ -786,18 +797,37 @@ export async function investigateJapanRegions(canvas, candidates, onProgress = (
 export function selectIntersectionReferenceTargets(regions, limit = 20, separationMeters = 180) {
   const source = (regions || []).flatMap((region) =>
     (region.features?.intersections || []).map((item) => ({ ...item, regionName: region.displayName }))
-  );
-  source.sort((a, b) =>
-    Number(Boolean(b.trafficSignal)) - Number(Boolean(a.trafficSignal))
-    || Number(Boolean(b.crossing)) - Number(Boolean(a.crossing))
-    || (Number(b.roadArms ?? b.roadCount) || 0) - (Number(a.roadArms ?? a.roadCount) || 0)
-  );
-  const selected = [];
-  for (const item of source) {
-    if (!isValidJapanSeed(item)) continue;
-    if (selected.some((existing) => haversineMeters(existing, item) < separationMeters)) continue;
-    selected.push(item);
-    if (selected.length >= Math.round(clamp(limit, 1, 40, 20))) break;
+  ).filter(isValidJapanSeed);
+  const priority = (item) =>
+    Number(Boolean(item.trafficSignal)) * 500
+    + Number(Boolean(item.crossing)) * 250
+    + (Number(item.roadArms ?? item.roadCount) || 0) * 20;
+  source.sort((a, b) => priority(b) - priority(a));
+  const max = Math.round(clamp(limit, 1, 40, 20));
+  const separation = clamp(separationMeters, 0, 5000, 180);
+  if (!source.length) return [];
+
+  // Start with the strongest mapped intersection, then use farthest-point
+  // sampling with a modest feature bonus to avoid spending every photo query
+  // on one dense downtown cluster.
+  const selected = [source[0]];
+  const remaining = source.slice(1);
+  while (selected.length < max && remaining.length) {
+    let bestIndex = -1;
+    let bestValue = -Infinity;
+    for (let index = 0; index < remaining.length; index++) {
+      const candidate = remaining[index];
+      const nearest = Math.min(...selected.map((item) => haversineMeters(item, candidate)));
+      if (nearest < separation) continue;
+      const spreadValue = Math.min(nearest, 20000);
+      const value = spreadValue + priority(candidate) * 3;
+      if (value > bestValue) {
+        bestValue = value;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex < 0) break;
+    selected.push(remaining.splice(bestIndex, 1)[0]);
   }
   return selected;
 }
