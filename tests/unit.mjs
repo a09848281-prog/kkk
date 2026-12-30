@@ -249,7 +249,7 @@ check("DINOv2 patch descriptors are mean-pooled and L2-normalized", () => {
   assert.ok(Math.abs(pooled[1] - Math.SQRT1_2) < 1e-6);
 });
 check("DINOv2 local patch tensor removes CLS and normalizes each patch", () => {
-  const values = [99, 99, 99, 99, 99, 99, 99, 99];
+  const values = new Array(16).fill(99);
   for (let i = 0; i < 16; i++) {
     const row = new Array(16).fill(0);
     row[i] = 1;
