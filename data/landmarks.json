@@ -5,7 +5,9 @@
     "query": "Tokyo Tower Tokyo Japan",
     "region": "東京都・日本",
     "lat": 35.6586,
-    "lon": 139.7454
+    "lon": 139.7454,
+    "visualPrompt": "the Tokyo Tower in Tokyo, a red-orange and white steel lattice broadcasting tower with a broad four-legged tapered base, stacked observation decks and one thin antenna spire",
+    "aliases": []
   },
   {
     "id": "sensoji",
@@ -13,7 +15,9 @@
     "query": "Sensoji Temple Asakusa Tokyo",
     "region": "東京都・日本",
     "lat": 35.7148,
-    "lon": 139.7967
+    "lon": 139.7967,
+    "visualPrompt": "Senso-ji Temple in Asakusa, especially the red Kaminarimon Thunder Gate with a huge red lantern hanging in the center",
+    "aliases": []
   },
   {
     "id": "fuji",
@@ -21,7 +25,9 @@
     "query": "Mount Fuji Japan",
     "region": "静岡県・山梨県・日本",
     "lat": 35.3606,
-    "lon": 138.7274
+    "lon": 138.7274,
+    "visualPrompt": "Mount Fuji in Japan, a tall isolated symmetrical volcanic cone with gently sloping sides and sometimes a snow-covered summit",
+    "aliases": []
   },
   {
     "id": "eiffel",
@@ -29,7 +35,9 @@
     "query": "Eiffel Tower Paris France",
     "region": "パリ・フランス",
     "lat": 48.8584,
-    "lon": 2.2945
+    "lon": 2.2945,
+    "visualPrompt": "the Eiffel Tower in Paris, a dark iron lattice tower with four curved legs, narrowing to a pointed summit",
+    "aliases": []
   },
   {
     "id": "colosseum",
@@ -37,7 +45,9 @@
     "query": "Colosseum Rome Italy",
     "region": "ローマ・イタリア",
     "lat": 41.8902,
-    "lon": 12.4922
+    "lon": 12.4922,
+    "visualPrompt": "the Colosseum in Rome, a huge oval ancient stone amphitheatre with repeated rows of arches",
+    "aliases": []
   },
   {
     "id": "taj-mahal",
@@ -45,7 +55,9 @@
     "query": "Taj Mahal Agra India",
     "region": "アーグラ・インド",
     "lat": 27.1751,
-    "lon": 78.0421
+    "lon": 78.0421,
+    "visualPrompt": "the Taj Mahal in Agra, a white marble mausoleum with a large central onion dome and four slender minarets",
+    "aliases": []
   },
   {
     "id": "sydney-opera",
@@ -53,7 +65,9 @@
     "query": "Sydney Opera House Australia",
     "region": "シドニー・オーストラリア",
     "lat": -33.8568,
-    "lon": 151.2153
+    "lon": 151.2153,
+    "visualPrompt": "the Sydney Opera House in Australia, a waterfront performing arts building with multiple white sail-shaped roof shells",
+    "aliases": []
   },
   {
     "id": "golden-gate",
@@ -61,7 +75,9 @@
     "query": "Golden Gate Bridge San Francisco",
     "region": "サンフランシスコ・米国",
     "lat": 37.8199,
-    "lon": -122.4783
+    "lon": -122.4783,
+    "visualPrompt": "the Golden Gate Bridge in San Francisco, a long orange-red suspension bridge with two tall towers and thick main cables",
+    "aliases": []
   },
   {
     "id": "fushimi-inari",
@@ -69,7 +85,9 @@
     "query": "Fushimi Inari Taisha Kyoto Japan",
     "region": "京都府・日本",
     "lat": 34.9671,
-    "lon": 135.7727
+    "lon": 135.7727,
+    "visualPrompt": "Fushimi Inari Shrine in Kyoto, a long tunnel or hillside path lined with many closely spaced vermilion red torii gates",
+    "aliases": []
   },
   {
     "id": "kiyomizu-dera",
@@ -77,7 +95,9 @@
     "query": "Kiyomizu dera Kyoto Japan",
     "region": "京都府・日本",
     "lat": 34.9949,
-    "lon": 135.785
+    "lon": 135.785,
+    "visualPrompt": "Kiyomizu-dera temple in Kyoto, a traditional wooden Buddhist hall with a large raised timber terrace supported by tall wooden pillars",
+    "aliases": []
   },
   {
     "id": "osaka-castle",
@@ -85,7 +105,9 @@
     "query": "Osaka Castle Japan",
     "region": "大阪府・日本",
     "lat": 34.6873,
-    "lon": 135.5262
+    "lon": 135.5262,
+    "visualPrompt": "Osaka Castle in Japan, a white multi-tiered Japanese castle keep with green tiled roofs and gold ornaments",
+    "aliases": []
   },
   {
     "id": "himeji-castle",
@@ -93,7 +115,9 @@
     "query": "Himeji Castle Japan",
     "region": "兵庫県・日本",
     "lat": 34.8394,
-    "lon": 134.6939
+    "lon": 134.6939,
+    "visualPrompt": "Himeji Castle in Japan, a bright white multi-tiered Japanese castle with layered dark grey tiled roofs and white plaster walls",
+    "aliases": []
   },
   {
     "id": "itsukushima",
@@ -101,7 +125,9 @@
     "query": "Itsukushima Shrine floating torii Miyajima Japan",
     "region": "広島県・日本",
     "lat": 34.2959,
-    "lon": 132.3198
+    "lon": 132.3198,
+    "visualPrompt": "the floating vermilion torii gate of Itsukushima Shrine standing in the sea off Miyajima island in Japan",
+    "aliases": []
   },
   {
     "id": "tokyo-skytree",
@@ -109,7 +135,9 @@
     "query": "Tokyo Skytree Japan",
     "region": "東京都・日本",
     "lat": 35.7101,
-    "lon": 139.8107
+    "lon": 139.8107,
+    "visualPrompt": "Tokyo Skytree, an extremely tall pale blue and white steel lattice broadcasting tower with a broad base, tapering shaft and two rounded observation decks",
+    "aliases": []
   },
   {
     "id": "shibuya-crossing",
@@ -117,7 +145,9 @@
     "query": "Shibuya Crossing Tokyo Japan",
     "region": "東京都・日本",
     "lat": 35.6595,
-    "lon": 139.7005
+    "lon": 139.7005,
+    "visualPrompt": "Shibuya Scramble Crossing in Tokyo, a broad multi-directional pedestrian crosswalk surrounded by dense city buildings and giant video screens",
+    "aliases": []
   },
   {
     "id": "statue-liberty",
@@ -125,7 +155,9 @@
     "query": "Statue of Liberty New York",
     "region": "ニューヨーク・米国",
     "lat": 40.6892,
-    "lon": -74.0445
+    "lon": -74.0445,
+    "visualPrompt": "the Statue of Liberty in New York, a monumental green copper statue holding a torch above a pedestal",
+    "aliases": []
   },
   {
     "id": "times-square",
@@ -133,7 +165,9 @@
     "query": "Times Square New York",
     "region": "ニューヨーク・米国",
     "lat": 40.758,
-    "lon": -73.9855
+    "lon": -73.9855,
+    "visualPrompt": "Times Square in New York, a dense urban intersection covered in huge illuminated advertising screens",
+    "aliases": []
   },
   {
     "id": "grand-canyon",
@@ -141,7 +175,9 @@
     "query": "Grand Canyon South Rim Arizona",
     "region": "アリゾナ州・米国",
     "lat": 36.1069,
-    "lon": -112.1129
+    "lon": -112.1129,
+    "visualPrompt": "the Grand Canyon in Arizona, a vast landscape of layered red-orange rock cliffs and deep canyon valleys",
+    "aliases": []
   },
   {
     "id": "machu-picchu",
@@ -149,7 +185,9 @@
     "query": "Machu Picchu Peru",
     "region": "クスコ・ペルー",
     "lat": -13.1631,
-    "lon": -72.545
+    "lon": -72.545,
+    "visualPrompt": "Machu Picchu in Peru, an ancient Inca stone citadel on a steep green mountain ridge",
+    "aliases": []
   },
   {
     "id": "chichen-itza",
@@ -157,7 +195,9 @@
     "query": "Chichen Itza Mexico",
     "region": "ユカタン州・メキシコ",
     "lat": 20.6843,
-    "lon": -88.5678
+    "lon": -88.5678,
+    "visualPrompt": "El Castillo at Chichen Itza in Mexico, a stepped Maya pyramid with a square footprint and stairways on each side",
+    "aliases": []
   },
   {
     "id": "petra",
@@ -165,7 +205,9 @@
     "query": "Petra Jordan Treasury",
     "region": "マアーン県・ヨルダン",
     "lat": 30.3285,
-    "lon": 35.4444
+    "lon": 35.4444,
+    "visualPrompt": "the Treasury at Petra in Jordan, an ornate rose-red rock facade carved into a sandstone cliff",
+    "aliases": []
   },
   {
     "id": "burj-khalifa",
@@ -173,7 +215,9 @@
     "query": "Burj Khalifa Dubai",
     "region": "ドバイ・UAE",
     "lat": 25.1972,
-    "lon": 55.2744
+    "lon": 55.2744,
+    "visualPrompt": "the Burj Khalifa in Dubai, a very tall slender skyscraper with a tapering stepped silhouette and needle-like spire",
+    "aliases": []
   },
   {
     "id": "great-wall-mutianyu",
@@ -181,7 +225,9 @@
     "query": "Mutianyu Great Wall China",
     "region": "北京・中国",
     "lat": 40.4319,
-    "lon": 116.5704
+    "lon": 116.5704,
+    "visualPrompt": "the Great Wall of China at Mutianyu, a long stone defensive wall with watchtowers following a mountain ridge",
+    "aliases": []
   },
   {
     "id": "forbidden-city",
@@ -189,7 +235,9 @@
     "query": "Forbidden City Beijing China",
     "region": "北京・中国",
     "lat": 39.9163,
-    "lon": 116.3972
+    "lon": 116.3972,
+    "visualPrompt": "the Forbidden City in Beijing, a large Chinese imperial palace complex with red walls and golden glazed tile roofs",
+    "aliases": []
   },
   {
     "id": "angkor-wat",
@@ -197,7 +245,9 @@
     "query": "Angkor Wat Cambodia",
     "region": "シェムリアップ・カンボジア",
     "lat": 13.4125,
-    "lon": 103.867
+    "lon": 103.867,
+    "visualPrompt": "Angkor Wat in Cambodia, a monumental Khmer temple with five lotus-bud towers reflected in a wide moat",
+    "aliases": []
   },
   {
     "id": "christ-redeemer",
@@ -205,7 +255,9 @@
     "query": "Christ the Redeemer Rio de Janeiro",
     "region": "リオデジャネイロ・ブラジル",
     "lat": -22.9519,
-    "lon": -43.2105
+    "lon": -43.2105,
+    "visualPrompt": "Christ the Redeemer in Rio de Janeiro, a monumental pale stone statue of Jesus with outstretched arms on a mountain",
+    "aliases": []
   },
   {
     "id": "acropolis",
@@ -213,7 +265,9 @@
     "query": "Acropolis Parthenon Athens Greece",
     "region": "アテネ・ギリシャ",
     "lat": 37.9715,
-    "lon": 23.7257
+    "lon": 23.7257,
+    "visualPrompt": "the Acropolis of Athens, an ancient hilltop complex dominated by the marble Parthenon temple with columns",
+    "aliases": []
   },
   {
     "id": "leaning-tower-pisa",
@@ -221,7 +275,9 @@
     "query": "Leaning Tower of Pisa Italy",
     "region": "ピサ・イタリア",
     "lat": 43.723,
-    "lon": 10.3966
+    "lon": 10.3966,
+    "visualPrompt": "the Leaning Tower of Pisa in Italy, a white marble cylindrical bell tower visibly tilted to one side with open arcades",
+    "aliases": []
   },
   {
     "id": "big-ben",
@@ -229,7 +285,9 @@
     "query": "Big Ben Elizabeth Tower London",
     "region": "ロンドン・英国",
     "lat": 51.5007,
-    "lon": -0.1246
+    "lon": -0.1246,
+    "visualPrompt": "Big Ben and the Elizabeth Tower in London, a tall ornate Gothic clock tower with a pointed roof and large clock faces",
+    "aliases": []
   },
   {
     "id": "sagrada-familia",
@@ -237,6 +295,108 @@
     "query": "Sagrada Familia Barcelona Spain",
     "region": "バルセロナ・スペイン",
     "lat": 41.4036,
-    "lon": 2.1744
+    "lon": 2.1744,
+    "visualPrompt": "the Sagrada Familia in Barcelona, a monumental basilica with highly ornate stone facades and multiple tall tapering spires",
+    "aliases": []
+  },
+  {
+    "id": "fukuoka-tower",
+    "name": "福岡タワー",
+    "query": "Fukuoka Tower Fukuoka Japan",
+    "region": "福岡県・日本",
+    "lat": 33.59329,
+    "lon": 130.35147,
+    "aliases": [
+      "Fukuoka Tower",
+      "福岡タワー"
+    ],
+    "visualPrompt": "Fukuoka Tower in Japan, a slender very tall triangular steel observation tower with a reflective geometric mirror-panel facade, wider at the base and tapered toward the top",
+    "sourceUrl": "https://mapcarta.com/28406210"
+  },
+  {
+    "id": "sapporo-tv-tower",
+    "name": "さっぽろテレビ塔",
+    "query": "Sapporo TV Tower Sapporo Japan",
+    "region": "北海道・日本",
+    "lat": 43.06111,
+    "lon": 141.35645,
+    "aliases": [
+      "Sapporo TV Tower",
+      "さっぽろテレビ塔"
+    ],
+    "visualPrompt": "Sapporo TV Tower in Hokkaido, a red steel television tower standing beside a city park, with a box-shaped observation deck near the top and a thin antenna mast",
+    "sourceUrl": "https://mapcarta.com/28405920"
+  },
+  {
+    "id": "mirai-tower",
+    "name": "中部電力 MIRAI TOWER",
+    "query": "Chubu Electric Power MIRAI TOWER Nagoya Japan",
+    "region": "愛知県・日本",
+    "lat": 35.17233,
+    "lon": 136.90832,
+    "aliases": [
+      "Nagoya TV Tower",
+      "Chubu Electric Power MIRAI TOWER",
+      "名古屋テレビ塔"
+    ],
+    "visualPrompt": "Chubu Electric Power MIRAI TOWER, formerly Nagoya TV Tower, a red and white steel lattice broadcast tower in Nagoya with a narrow shaft, observation decks and a pointed antenna",
+    "sourceUrl": "https://mapcarta.com/W51778897"
+  },
+  {
+    "id": "kyoto-tower",
+    "name": "京都タワー",
+    "query": "Kyoto Tower Kyoto Japan",
+    "region": "京都府・日本",
+    "lat": 34.9875,
+    "lon": 135.75917,
+    "aliases": [
+      "Kyoto Tower",
+      "Nidec Kyoto Tower",
+      "京都タワー"
+    ],
+    "visualPrompt": "Kyoto Tower in Japan, a tall slender white cylindrical observation tower resembling a lighthouse, with a red beacon at the top and a broad rectangular station building at its base",
+    "sourceUrl": "https://en.wikipedia.org/wiki/Kyoto_Tower"
+  },
+  {
+    "id": "kobe-port-tower",
+    "name": "神戸ポートタワー",
+    "query": "Kobe Port Tower Kobe Japan",
+    "region": "兵庫県・日本",
+    "lat": 34.68263,
+    "lon": 135.18672,
+    "aliases": [
+      "Kobe Port Tower",
+      "神戸ポートタワー"
+    ],
+    "visualPrompt": "Kobe Port Tower in Japan, a red hyperboloid steel lattice sightseeing tower with a narrow waist and flared top and bottom, shaped like an hourglass",
+    "sourceUrl": "https://mapcarta.com/W99457921"
+  },
+  {
+    "id": "yokohama-marine-tower",
+    "name": "横浜マリンタワー",
+    "query": "Yokohama Marine Tower Yokohama Japan",
+    "region": "神奈川県・日本",
+    "lat": 35.44394,
+    "lon": 139.65089,
+    "aliases": [
+      "Yokohama Marine Tower",
+      "横浜マリンタワー"
+    ],
+    "visualPrompt": "Yokohama Marine Tower in Japan, a slim silver-white conical steel lattice lighthouse and observation tower with a cylindrical viewing level near the top",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/Institution:Yokohama_Marine_Tower"
+  },
+  {
+    "id": "tsutenkaku",
+    "name": "通天閣",
+    "query": "Tsutenkaku Tower Osaka Japan",
+    "region": "大阪府・日本",
+    "lat": 34.65254,
+    "lon": 135.50631,
+    "aliases": [
+      "Tsutenkaku",
+      "通天閣"
+    ],
+    "visualPrompt": "Tsutenkaku Tower in Osaka, a compact steel observation tower inspired by the Eiffel Tower, with a boxy observation deck, stacked platforms and colorful neon signs",
+    "sourceUrl": "https://mapcarta.com/W254319878"
   }
 ]
