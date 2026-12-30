@@ -1,11 +1,11 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.11.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.12.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
   loadDinoVprModel,
   extractDinoVprEmbedding,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.11.0";
+} from "./landmark-engine.js?v=0.12.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -714,14 +714,14 @@ export function parseKartaViewPhotos(payload, candidate, limit = 8) {
 
 export async function searchKartaViewImages(candidates, onProgress = () => {}) {
   const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
-    .slice(0, 3);
+    .slice(0, 5);
   if (!points.length) return [];
   const responses = await Promise.all(points.map(async (candidate, index) => {
     const params = new URLSearchParams({
       lat: candidate.lat.toFixed(6),
       lng: candidate.lon.toFixed(6),
       zoomLevel: "18",
-      radius: "250",
+      radius: "500",
       join: "sequence",
       orderBy: "id",
       orderDirection: "desc"
@@ -732,7 +732,7 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     });
     try {
       const payload = await fetchJson(KARTAVIEW_PHOTO_API + "?" + params.toString(), 18000);
-      return parseKartaViewPhotos(payload, candidate, 4);
+      return parseKartaViewPhotos(payload, candidate, 6);
     } catch (error) {
       onProgress({
         status: "streetview-warning",
@@ -746,14 +746,15 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     const current = merged.get(item.id);
     if (!current || item.distanceMeters < current.distanceMeters) merged.set(item.id, item);
   }
-  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 4);
+  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6);
 }
 
-export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}) {
+export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}, options = {}) {
   if (!queryCanvas || !Array.isArray(photos) || !photos.length) return photos || [];
   const queryDescriptors = makeFastBriefFallback(queryCanvas, 320);
   let geoModels = null, geoQueryVector = null;
   let dinoModel = null, dinoQueryVector = null;
+  const useDino = options.useDino !== false;
 
   try {
     geoModels = await loadGeoClipModels();
@@ -761,13 +762,15 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   } catch (error) {
     onProgress({ status: "streetview-warning", message: "GeoCLIP画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
   }
-  try {
-    dinoModel = await loadDinoVprModel((info) => {
-      if (info?.message) onProgress({ status: "streetview", message: info.message });
-    });
-    dinoQueryVector = await extractDinoVprEmbedding(dinoModel, queryCanvas);
-  } catch (error) {
-    onProgress({ status: "streetview-warning", message: "DINOv2画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+  if (useDino) {
+    try {
+      dinoModel = await loadDinoVprModel((info) => {
+        if (info?.message) onProgress({ status: "streetview", message: info.message });
+      });
+      dinoQueryVector = await extractDinoVprEmbedding(dinoModel, queryCanvas);
+    } catch (error) {
+      onProgress({ status: "streetview-warning", message: "DINOv2画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+    }
   }
 
   const ranked = [];
@@ -825,12 +828,12 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
     }
     onProgress({
       status: "streetview",
-      message: "公開道路画像をORB＋GeoCLIP＋DINOv2で比較中… " + (index + 1) + " / " + photos.length
+      message: "公開道路画像をORB＋GeoCLIP" + (useDino ? "＋DINOv2" : "") + "で比較中… " + (index + 1) + " / " + photos.length
     });
     await Promise.resolve();
   }
   return ranked.sort((a, b) =>
-    (b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1)
+    (useDino ? (b.dinoImageSimilarity ?? -1) - (a.dinoImageSimilarity ?? -1) : 0)
       || (b.geoclipImageSimilarity ?? -1) - (a.geoclipImageSimilarity ?? -1)
       || (b.visualMatches ?? -1) - (a.visualMatches ?? -1)
       || a.distanceMeters - b.distanceMeters
@@ -854,14 +857,14 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
     const baseRankPoints = Math.max(0, 11 - geoGalleryRank);
     const mapNamePoints = mapNameMatches * 5;
     const commonsGpsPoints = Math.min(2, nearbyCommons.length) * 12;
+    const requireDino = evidence.streetViewDinoEnabled !== false;
     const streetVisualMatches = streetItems.filter((item) =>
       item.candidateId === candidate.id
       && Number.isFinite(item.visualMatches) && item.visualMatches >= 4
       && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
-      && Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78
+      && (!requireDino || (Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78))
     ).length;
-    // Street imagery contributes only when local keypoints and independent
-    // GeoCLIP + DINOv2 image embeddings all agree. Coverage alone is not evidence.
+    // StreetCLIP mode uses ORB+GeoCLIP. Default mode also requires DINOv2.
     const streetViewPoints = Math.min(2, streetVisualMatches) * 5;
     const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints + streetViewPoints;
     return {
@@ -892,8 +895,9 @@ export function fuseLocationEvidence(candidates, evidence = {}) {
   }));
 }
 
-export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}) {
+export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
   const result = {
+    streetViewDinoEnabled: options.useDinoVpr !== false,
     ocr: { text: "", confidence: null, phrases: [] },
     commons: [],
     osm: [],
@@ -932,7 +936,9 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
   const streetPhotos = await streetSearchTask;
   if (streetPhotos.length) {
     try {
-      result.streetView = await rankKartaViewMatches(canvas, streetPhotos.slice(0, 4), onProgress);
+      result.streetView = await rankKartaViewMatches(
+        canvas, streetPhotos.slice(0, 6), onProgress, { useDino: options.useDinoVpr !== false }
+      );
     } catch (error) {
       result.warnings.push("KartaView画像比較: " + (error?.message || String(error)));
       result.streetView = streetPhotos.map((photo) => ({

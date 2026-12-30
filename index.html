@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=0.11.0">
+  <link rel="stylesheet" href="./styles.css?v=0.12.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="./src/app.js?v=0.11.0"></script>
+  <script type="module" src="./src/app.js?v=0.12.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -87,7 +87,7 @@
           <div class="detail-title">画像解析エンジン</div>
           <div class="engine-row"><span>OpenCV ORB</span><b id="opencvStatus">未読込</b></div>
           <div class="engine-row"><span>GeoCLIP</span><b id="dinoStatus">未読込</b></div>
-          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（Q4 / 最大5クロップ）</b></div>
+          <div class="engine-row"><span>推論デバイス</span><b>WASM CPU（量子化ONNX）</b></div>
         </div>
       </div>
     </section>
@@ -99,15 +99,22 @@
       </div>
       <div class="ai-description">
         <div><b>GeoCLIP 日本国内GPS推定</b><p>GeoCLIPは写真特徴とGPS座標を照合します。日本の陸地境界内に絞り、全国→地域→詳細の3段階で候補地点を増やして再評価します。</p></div>
-        <div class="model-size"><strong>GeoCLIP 約237 MB</strong><small>初回取得。KartaView画像が見つかった場合はDINOv2-small Q4（約17 MB）も追加取得します。OCRの日本語・英語データも取得します。</small></div>
+        <div class="model-size"><strong>GeoCLIP 約190 MB ＋ StreetCLIP 約298 MB</strong><small>StreetCLIP選択時のモデル重み合計は約488 MBです。容量を抑えるためStreetCLIP使用時はDINOv2を停止し、GeoCLIP＋ORBで公開道路画像を照合します。</small></div>
       </div>
+      <label class="model-option" for="streetClipToggle">
+        <input id="streetClipToggle" type="checkbox">
+        <span><b>高精細な追加地域AI StreetCLIPを使用（約298 MB）</b>
+          <small>日本47都道府県を独立判定し、上位県をGeoCLIPのGPS再探索に追加します。StreetCLIP自体はGPS座標を直接出すモデルではありません。</small>
+          <small class="license-note">CC BY-NC 4.0（非商用のみ）。モデル提供元は個人の非公開写真の位置特定を用途外としています。公開ランドマークや一般的な風景の研究用途に限定してください。</small>
+        </span>
+      </label>
       <div class="button-row">
-        <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む</button>
+        <button class="button secondary" id="loadDinoButton" type="button" disabled>GeoCLIPモデルを読み込む（約190 MB）</button>
         <button class="button primary" id="compareButton" type="button" disabled>日本国内で位置を推定</button>
       </div>
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
       <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
-      <p class="disclaimer">GeoCLIPの順位は日本国内の陸地のGPSギャラリーに対する候補順位です。画像の情報量が不足している場合は、無理に位置候補を出さずに保留します。表示座標は推定値であり、正確な撮影GPSや成功確率ではありません。</p>
+      <p class="disclaimer">GeoCLIPの順位とStreetCLIPの都道府県スコアは候補の相対評価であり、成功確率ではありません。StreetCLIPの県予測だけでGeoCLIP候補を削除せず、追加探索に利用します。300 mの探索間隔は測位精度を意味しません。推定座標は撮影GPSを保証しません。</p>
     </section>
 
     <section class="panel scene-evidence-panel" id="sceneEvidencePanel">

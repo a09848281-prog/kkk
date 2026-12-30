@@ -1,8 +1,8 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.11.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.11.0";
-import { parsePhotoMetadata } from "./metadata.js?v=0.11.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.11.0";
-import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.11.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.12.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.12.0";
+import { parsePhotoMetadata } from "./metadata.js?v=0.12.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm } from "./landmark-engine.js?v=0.12.0";
+import { analyzeSceneEvidence, fuseLocationEvidence } from "./osint-engine.js?v=0.12.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -16,6 +16,7 @@ const state = {
   gpsVisible: false,
   landmarks: [],
   geoReady: false,
+  streetClipUsed: false,
   map: null,
   markerLayer: null,
   gpsMarkerLayer: null,
@@ -583,8 +584,13 @@ function renderCandidates(results) {
       ? " · 周辺 " + mapEvidence.roads + "道路 / " + mapEvidence.buildings + "建物"
         + (mapEvidence.textMatches?.length ? " · OCR地名一致 " + mapEvidence.textMatches.length : "")
       : "";
+    const streetClipDetail = item.streetClipTopPrefecture
+      ? " · StreetCLIP地域AI " + item.streetClipTopPrefecture
+        + (Number.isFinite(item.streetClipTopScore) ? "（相対スコア " + item.streetClipTopScore.toFixed(3) + "）" : "")
+      : "";
     detail.textContent = item.region + " · "
       + item.lat.toFixed(5) + ", " + item.lon.toFixed(5) + corroboration
+      + streetClipDetail
       + (Number.isFinite(item.geoClipOriginalRank) && item.geoClipOriginalRank !== item.geoRank
         ? " · GeoCLIP元順位 #" + item.geoClipOriginalRank : "");
     info.append(title, detail);
@@ -637,10 +643,14 @@ async function compareLandmarks() {
     return;
   }
 
+  const useStreetClip = $("streetClipToggle")?.checked === true;
+  state.streetClipUsed = false;
   state.predictionRunning = true;
   setBusy(compareButton, true, "準備しています…");
   setBusy(loadDinoButton, true, "AI処理中…");
-  candidateResults.textContent = "位置推定を開始しています。初回はGeoCLIPモデル（約237 MB）を読み込みます。";
+  candidateResults.textContent = useStreetClip
+    ? "StreetCLIP（約298 MB）で47都道府県の地域候補を判定し、その後GeoCLIPでGPS候補を再探索します。"
+    : "GeoCLIP（約190 MB）で日本国内のGPS候補を詳細探索します。";
   candidateResults.className = "candidate-list empty-state";
   resetSceneEvidence();
   setMetric("dinoStatus", state.geoReady ? "準備済み・推論中" : "初回モデル読込中");
@@ -684,16 +694,22 @@ async function compareLandmarks() {
       } else if (info.message) {
         setProgress(10, info.message);
       }
-    }, { topK: 10, multiCrop: true });
+    }, {
+      topK: 10, multiCrop: true,
+      multiCropCount: useStreetClip ? 5 : 3,
+      useStreetClip
+    });
+    state.streetClipUsed = results.some((item) => item.streetClipEnabled === true);
 
     if (!results.length) throw new Error("日本国内の候補を作成できませんでした。別の写真で再試行してください。");
     // Show the first AI candidates immediately. Optional evidence can continue afterwards.
     renderCandidates(results);
     updateMap(results);
-    setProgress(78, "④ AI候補を表示しました。公開ストリート画像・OCR・地図情報を並行照合中…");
+    setProgress(78, "④ AI候補を表示しました。公開道路画像・OCR・地図情報を並行照合中…",
+      state.streetClipUsed ? "StreetCLIP地域補助あり · DINOv2は停止して約488 MB構成" : "GeoCLIP＋DINOv2などの追加照合");
     await yieldToBrowser();
 
-    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 3), (info) => {
+    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 5), (info) => {
       if (info.status === "ocr-progress" && Number.isFinite(info.progress)) {
         setProgress(80 + info.progress * 0.08, info.message);
       } else if (info.status === "osm" || info.status === "commons" || info.status === "visual-search"
@@ -702,7 +718,7 @@ async function compareLandmarks() {
       } else if (info.message) {
         setProgress(90, info.message);
       }
-    });
+    }, { useDinoVpr: !state.streetClipUsed });
 
     if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
       const firstGeoClipCandidate = results[0];
@@ -733,7 +749,8 @@ async function compareLandmarks() {
     const streetMatches = evidence.streetView?.filter((item) =>
       Number.isFinite(item.visualMatches) && item.visualMatches >= 4
       && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
-      && Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78
+      && (evidence.streetViewDinoEnabled === false
+        || (Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78))
     ).length || 0;
     setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
       "KartaView公開道路画像 " + streetCount + "件（ORB＋GeoCLIP＋DINOv2一致 " + streetMatches + "件） · 追加根拠 " + evidenceCount

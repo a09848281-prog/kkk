@@ -13,6 +13,8 @@ import {
   rawImageFromCanvas,
   assessPhotoInformation,
   poolDinoVprFeatures,
+  normalizeStreetClipPredictions,
+  findJapanPrefecture,
   isJapanCoordinate,
   isJapanLandCoordinate,
   createJapanRefinementGrid
@@ -536,4 +538,28 @@ try {
   else globalThis.document = previousDocument;
 }
 
+check("StreetCLIP only accepts known Japanese prefecture labels and sorts scores", () => {
+  const rows = normalizeStreetClipPredictions([
+    { label: "Tokyo, Tokyo, Japan", score: 0.42 },
+    { label: "unknown city", score: 0.99 },
+    { label: "Nagano, Nagano, Japan", score: 0.61 },
+    { label: "Tokyo, Tokyo, Japan", score: 0.31 }
+  ], 3);
+  assert.deepEqual(rows.map((row) => row.name), ["長野県", "東京都"]);
+});
+check("StreetCLIP rejects scores outside the valid range", () => {
+  assert.deepEqual(normalizeStreetClipPredictions([
+    { label: "Osaka, Osaka, Japan", score: 1.5 },
+    { label: "Kyoto, Kyoto, Japan", score: Number.NaN }
+  ]), []);
+});
+check("Japan prefecture lookup checks polygon bounds and ring", () => {
+  const polygons = [{
+    prefectureName: "長野県", prefectureId: 20,
+    bounds: { minLon: 138, maxLon: 139, minLat: 35, maxLat: 36 },
+    rings: [[[138,35],[139,35],[139,36],[138,36],[138,35]]]
+  }];
+  assert.deepEqual(findJapanPrefecture(35.5, 138.5, polygons), { name: "長野県", id: 20 });
+  assert.equal(findJapanPrefecture(36.5, 138.5, polygons), null);
+});
 console.log("NOVA GEO unit tests passed:", unitChecks.length, "checks.");

@@ -8,14 +8,64 @@ const TRANSFORMERS_SOURCES = [
 ];
 const MODEL_ID = "Xenova/geoclip-large-patch14";
 const DINO_VPR_MODEL_ID = "onnx-community/dinov2-small-ONNX";
+const STREETCLIP_MODEL_ID = "onnx-community/StreetCLIP-ONNX";
+const JAPAN_PREFECTURE_CHOICES = Object.freeze([
+  { name: "北海道", label: "Sapporo, Hokkaido, Japan", lat: 43.0618, lon: 141.3545 },
+  { name: "青森県", label: "Aomori, Aomori, Japan", lat: 40.8244, lon: 140.74 },
+  { name: "岩手県", label: "Morioka, Iwate, Japan", lat: 39.7036, lon: 141.1527 },
+  { name: "宮城県", label: "Sendai, Miyagi, Japan", lat: 38.2682, lon: 140.8694 },
+  { name: "秋田県", label: "Akita, Akita, Japan", lat: 39.7186, lon: 140.1024 },
+  { name: "山形県", label: "Yamagata, Yamagata, Japan", lat: 38.2404, lon: 140.3633 },
+  { name: "福島県", label: "Fukushima, Fukushima, Japan", lat: 37.7503, lon: 140.4676 },
+  { name: "茨城県", label: "Mito, Ibaraki, Japan", lat: 36.3418, lon: 140.4468 },
+  { name: "栃木県", label: "Utsunomiya, Tochigi, Japan", lat: 36.5657, lon: 139.8836 },
+  { name: "群馬県", label: "Maebashi, Gunma, Japan", lat: 36.3911, lon: 139.0608 },
+  { name: "埼玉県", label: "Saitama, Saitama, Japan", lat: 35.8569, lon: 139.6489 },
+  { name: "千葉県", label: "Chiba, Chiba, Japan", lat: 35.6073, lon: 140.1063 },
+  { name: "東京都", label: "Tokyo, Tokyo, Japan", lat: 35.6895, lon: 139.6917 },
+  { name: "神奈川県", label: "Yokohama, Kanagawa, Japan", lat: 35.4478, lon: 139.6425 },
+  { name: "新潟県", label: "Niigata, Niigata, Japan", lat: 37.9026, lon: 139.0236 },
+  { name: "富山県", label: "Toyama, Toyama, Japan", lat: 36.6953, lon: 137.2113 },
+  { name: "石川県", label: "Kanazawa, Ishikawa, Japan", lat: 36.5947, lon: 136.6256 },
+  { name: "福井県", label: "Fukui, Fukui, Japan", lat: 36.0652, lon: 136.2216 },
+  { name: "山梨県", label: "Kofu, Yamanashi, Japan", lat: 35.6642, lon: 138.5684 },
+  { name: "長野県", label: "Nagano, Nagano, Japan", lat: 36.6513, lon: 138.181 },
+  { name: "岐阜県", label: "Gifu, Gifu, Japan", lat: 35.4233, lon: 136.7607 },
+  { name: "静岡県", label: "Shizuoka, Shizuoka, Japan", lat: 34.9756, lon: 138.3828 },
+  { name: "愛知県", label: "Nagoya, Aichi, Japan", lat: 35.1802, lon: 136.9066 },
+  { name: "三重県", label: "Tsu, Mie, Japan", lat: 34.7303, lon: 136.5086 },
+  { name: "滋賀県", label: "Otsu, Shiga, Japan", lat: 35.0045, lon: 135.8686 },
+  { name: "京都府", label: "Kyoto, Kyoto, Japan", lat: 35.0116, lon: 135.7681 },
+  { name: "大阪府", label: "Osaka, Osaka, Japan", lat: 34.6863, lon: 135.52 },
+  { name: "兵庫県", label: "Kobe, Hyogo, Japan", lat: 34.6913, lon: 135.183 },
+  { name: "奈良県", label: "Nara, Nara, Japan", lat: 34.6851, lon: 135.8048 },
+  { name: "和歌山県", label: "Wakayama, Wakayama, Japan", lat: 34.226, lon: 135.1675 },
+  { name: "鳥取県", label: "Tottori, Tottori, Japan", lat: 35.5039, lon: 134.2377 },
+  { name: "島根県", label: "Matsue, Shimane, Japan", lat: 35.4723, lon: 133.0505 },
+  { name: "岡山県", label: "Okayama, Okayama, Japan", lat: 34.6618, lon: 133.9344 },
+  { name: "広島県", label: "Hiroshima, Hiroshima, Japan", lat: 34.3853, lon: 132.4553 },
+  { name: "山口県", label: "Yamaguchi, Yamaguchi, Japan", lat: 34.1861, lon: 131.4705 },
+  { name: "徳島県", label: "Tokushima, Tokushima, Japan", lat: 34.0658, lon: 134.5593 },
+  { name: "香川県", label: "Takamatsu, Kagawa, Japan", lat: 34.3401, lon: 134.0434 },
+  { name: "愛媛県", label: "Matsuyama, Ehime, Japan", lat: 33.8416, lon: 132.7657 },
+  { name: "高知県", label: "Kochi, Kochi, Japan", lat: 33.5597, lon: 133.5311 },
+  { name: "福岡県", label: "Fukuoka, Fukuoka, Japan", lat: 33.5904, lon: 130.4017 },
+  { name: "佐賀県", label: "Saga, Saga, Japan", lat: 33.2494, lon: 130.2988 },
+  { name: "長崎県", label: "Nagasaki, Nagasaki, Japan", lat: 32.7503, lon: 129.8777 },
+  { name: "熊本県", label: "Kumamoto, Kumamoto, Japan", lat: 32.8031, lon: 130.7079 },
+  { name: "大分県", label: "Oita, Oita, Japan", lat: 33.2382, lon: 131.6126 },
+  { name: "宮崎県", label: "Miyazaki, Miyazaki, Japan", lat: 31.9077, lon: 131.4202 },
+  { name: "鹿児島県", label: "Kagoshima, Kagoshima, Japan", lat: 31.5602, lon: 130.5581 },
+  { name: "沖縄県", label: "Naha, Okinawa, Japan", lat: 26.2124, lon: 127.6809 }
+]);
 const PROCESSOR_ID = "openai/clip-vit-large-patch14";
 const GALLERY_URL = "https://huggingface.co/Xenova/geoclip-large-patch14/resolve/main/gps_gallery/coordinates_100K.json";
-const MODEL_WEIGHT_ESTIMATE_MB = 236.8;
+const MODEL_WEIGHT_ESTIMATE_MB = 189.5;
 const LOGIT_SCALE = Math.exp(3.681034803390503);
 const BATCH_SIZE = 256;
 
 export async function loadLandmarks() {
-  const response = await fetch(new URL("../data/landmarks.json?v=0.11.0", import.meta.url), { cache: "no-cache" });
+  const response = await fetch(new URL("../data/landmarks.json?v=0.12.0", import.meta.url), { cache: "no-cache" });
   if (!response.ok) throw new Error("補助ランドマーク一覧を読み込めませんでした (HTTP " + response.status + ")。");
   const items = await response.json();
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
@@ -126,11 +176,11 @@ export async function loadGeoClipModels(onProgress = () => {}) {
     let visionModel;
     let locationModel;
     try {
-      progress(onProgress, "runtime", "GeoCLIP画像モデル Q4（約199 MB）を取得・初期化中…");
+      progress(onProgress, "runtime", "GeoCLIP画像モデル BnB4（約180 MB）を取得・初期化中…");
       visionModel = await withTimeout(
         AutoModel.from_pretrained(MODEL_ID, {
           model_file_name: "vision_model",
-          dtype: "q4",
+          dtype: "bnb4",
           device: "wasm",
           progress_callback: modelProgress(onProgress, "vision_model_q4.onnx")
         }),
@@ -138,11 +188,11 @@ export async function loadGeoClipModels(onProgress = () => {}) {
         "GeoCLIP画像モデルの取得・初期化が15分でタイムアウトしました。"
       );
 
-      progress(onProgress, "runtime", "GeoCLIP GPS座標モデル Q4（約37.8 MB）を取得・初期化中…");
+      progress(onProgress, "runtime", "GeoCLIP GPS座標モデル UINT8（約9.5 MB）を取得・初期化中…");
       locationModel = await withTimeout(
         AutoModel.from_pretrained(MODEL_ID, {
           model_file_name: "location_model",
-          dtype: "q4",
+          dtype: "uint8",
           device: "wasm",
           progress_callback: modelProgress(onProgress, "location_model_q4.onnx")
         }),
@@ -150,7 +200,7 @@ export async function loadGeoClipModels(onProgress = () => {}) {
         "GeoCLIP座標モデルの取得・初期化が5分でタイムアウトしました。"
       );
 
-      progress(onProgress, "ready", "GeoCLIP Q4 / WASM の準備完了（モデル重み合計 約237 MB）", {
+      progress(onProgress, "ready", "GeoCLIP BnB4 + UINT8 / WASM の準備完了（モデル重み合計 約190 MB）", {
         modelId: MODEL_ID,
         modelWeightEstimateMB: MODEL_WEIGHT_ESTIMATE_MB,
         device: "wasm"
@@ -273,6 +323,56 @@ export async function extractDinoVprEmbedding(model, canvas) {
   return poolDinoVprFeatures(output);
 }
 
+
+export function normalizeStreetClipPredictions(predictions, limit = 4) {
+  const byLabel = new Map(JAPAN_PREFECTURE_CHOICES.map((item) => [item.label, item]));
+  const rows = Array.isArray(predictions?.[0]) ? predictions[0]
+    : Array.isArray(predictions) ? predictions : [];
+  const seen = new Set();
+  return rows.map((item) => {
+    const choice = byLabel.get(String(item?.label || ""));
+    const score = Number(item?.score);
+    if (!choice || !Number.isFinite(score) || score < 0 || score > 1 || seen.has(choice.name)) return null;
+    seen.add(choice.name);
+    return { name: choice.name, label: choice.label, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score)
+    .slice(0, Math.max(1, Math.min(10, Number(limit) || 4)));
+}
+
+export async function classifyJapanPrefectures(imageInput, onProgress = () => {}) {
+  const isCanvas = imageInput && typeof imageInput.getContext === "function";
+  const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
+  if (!isCanvas && !isBlob) throw new TypeError("StreetCLIPにCanvasまたは画像Blobを指定してください。");
+  const transformers = await importTransformers(onProgress);
+  if (typeof transformers.pipeline !== "function") throw new Error("zero-shot-image-classification pipelineがありません。");
+  configureRuntime(transformers.env);
+  let classifier = null;
+  try {
+    progress(onProgress, "runtime", "StreetCLIP Q4F16（約298 MB）で日本47都道府県を判定中…");
+    classifier = await withTimeout(
+      transformers.pipeline("zero-shot-image-classification", STREETCLIP_MODEL_ID, {
+        device: "wasm", dtype: "q4f16",
+        progress_callback: modelProgress(onProgress, "StreetCLIP model_q4f16.onnx")
+      }),
+      900000,
+      "StreetCLIPモデルの取得・初期化が15分でタイムアウトしました。"
+    );
+    const output = await withTimeout(
+      classifier(imageInput, JAPAN_PREFECTURE_CHOICES.map((item) => item.label)),
+      600000,
+      "StreetCLIPの47都道府県判定が10分でタイムアウトしました。"
+    );
+    const predictions = normalizeStreetClipPredictions(output, 4);
+    if (!predictions.length) throw new Error("有効な都道府県候補が返りませんでした。");
+    progress(onProgress, "streetclip-ready",
+      "StreetCLIP地域判定完了: " + predictions.slice(0, 3).map((item) => item.name).join("・"));
+    return predictions;
+  } finally {
+    try { await classifier?.model?.dispose?.(); } catch { /* best-effort release */ }
+    try { await classifier?.dispose?.(); } catch { /* best-effort release */ }
+    await delay(0);
+  }
+}
 
 export function normalizeEmbedding(values) {
   if (!values || typeof values.length !== "number" || values.length === 0) {
@@ -451,7 +551,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.11.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.12.0", import.meta.url);
     const response = await withTimeout(fetch(url, { cache: "force-cache" }), 45000,
       "日本の陸地境界データ取得が45秒でタイムアウトしました。");
     if (!response.ok) throw new Error("日本の陸地境界データを取得できません (HTTP " + response.status + ")。");
@@ -469,7 +569,13 @@ async function loadJapanLandGeometry() {
         if (!Array.isArray(rings) || !rings.length) continue;
         const bounds = ringBounds(rings[0]);
         if (!Number.isFinite(bounds.minLon)) continue;
-        polygons.push({ rings, bounds });
+        polygons.push({
+          rings,
+          bounds,
+          prefectureName: String(feature?.properties?.name || ""),
+          prefectureId: Number.isFinite(Number(feature?.properties?.id))
+            ? Number(feature.properties.id) : null
+        });
       }
     }
     if (!polygons.length) throw new Error("日本の陸地ポリゴンが空です。");
@@ -479,6 +585,26 @@ async function loadJapanLandGeometry() {
     throw error;
   });
   return japanLandPromise;
+}
+
+export function findJapanPrefecture(latitude, longitude, polygons) {
+  if (!isJapanCoordinate(latitude, longitude) || !Array.isArray(polygons)) return null;
+  for (const polygon of polygons) {
+    const bounds = polygon?.bounds;
+    if (!bounds || longitude < bounds.minLon || longitude > bounds.maxLon
+      || latitude < bounds.minLat || latitude > bounds.maxLat) continue;
+    const rings = polygon.rings || [];
+    if (!rings.length || !pointInRing(longitude, latitude, rings[0])) continue;
+    let inHole = false;
+    for (let index = 1; index < rings.length; index++) {
+      if (pointInRing(longitude, latitude, rings[index])) { inHole = true; break; }
+    }
+    if (!inHole) {
+      const name = String(polygon.prefectureName || polygon.name || "");
+      return name ? { name, id: polygon.prefectureId ?? polygon.id ?? null } : null;
+    }
+  }
+  return null;
 }
 
 export function createJapanRefinementGrid(seeds, polygons, options = {}) {
@@ -529,29 +655,27 @@ async function filterJapanGallery(coordinates, polygons, onProgress) {
   return result;
 }
 
-function createMultiCropCanvases(source, enabled = true) {
+function createMultiCropCanvases(source, enabled = true, cropCount = 3) {
   if (!enabled || !source || typeof source.getContext !== "function") return [source];
   const width = source.width, height = source.height;
   if (!width || !height || width === height) return [source];
   const side = Math.min(width, height);
   const maxOriginX = Math.max(0, width - side);
   const maxOriginY = Math.max(0, height - side);
-  // Three balanced crops keep context while reducing vision-model inference
-  // and peak memory by 40% compared with the previous five-crop pass.
+  // StreetCLIP mode uses five balanced crops; default remains three for mobile.
   const points = maxOriginX >= maxOriginY
     ? [
-        [Math.round(maxOriginX / 2), 0],
-        [0, 0],
-        [maxOriginX, 0]
+        [Math.round(maxOriginX / 2), 0], [0, 0], [maxOriginX, 0],
+        [Math.round(maxOriginX * 0.25), 0], [Math.round(maxOriginX * 0.75), 0]
       ]
     : [
-        [0, Math.round(maxOriginY / 2)],
-        [0, 0],
-        [0, maxOriginY]
+        [0, Math.round(maxOriginY / 2)], [0, 0], [0, maxOriginY],
+        [0, Math.round(maxOriginY * 0.25)], [0, Math.round(maxOriginY * 0.75)]
       ];
   const unique = new Set();
   const crops = [];
-  for (const [sx, sy] of points) {
+  const requestedCrops = Math.max(1, Math.min(5, Number(cropCount) || 3));
+  for (const [sx, sy] of points.slice(0, requestedCrops)) {
     const key = sx + ":" + sy;
     if (unique.has(key)) continue;
     unique.add(key);
@@ -629,7 +753,7 @@ async function imageEmbedding(models, imageInput, onProgress = () => {}, options
   if (!isCanvas && !isBlob) throw new TypeError("Canvasまたは画像Blobを指定してください。");
   try {
     const crops = isCanvas
-      ? createMultiCropCanvases(imageInput, options.multiCrop !== false)
+      ? createMultiCropCanvases(imageInput, options.multiCrop !== false, options.multiCropCount || 3)
       : [imageInput];
     const vectors = [];
     for (let index = 0; index < crops.length; index++) {
@@ -781,6 +905,14 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     }
   }
 
+  let streetClipPredictions = [];
+  if (options.useStreetClip === true) {
+    try { streetClipPredictions = await classifyJapanPrefectures(imageInput, onProgress); }
+    catch (error) {
+      progress(onProgress, "streetclip-warning",
+        "StreetCLIPは利用できなかったためGeoCLIP単独で続行します: " + (error?.message || String(error)));
+    }
+  }
   const models = await loadGeoClipModels(onProgress);
   progress(onProgress, "analysis", "画像を画素データから直接読み取り、GeoCLIP特徴を抽出中…");
   const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
@@ -809,9 +941,38 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     "全国粗探索", 8, 48
   );
   const coarseSeeds = selectSpatiallyDistinct(coarse, 14, 8);
-  const midGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
+  const baseMidGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
     radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
   });
+  // StreetCLIP adds regional seeds without discarding nationwide GeoCLIP candidates.
+  const regionalSeeds = [];
+  for (const prediction of streetClipPredictions.slice(0, 3)) {
+    const local = coarse.filter((point) =>
+      findJapanPrefecture(point.lat, point.lon, landPolygons)?.name === prediction.name
+    ).slice(0, 2);
+    if (local.length) regionalSeeds.push(...local);
+    else {
+      const anchor = JAPAN_PREFECTURE_CHOICES.find((item) => item.name === prediction.name);
+      if (anchor && isJapanLandCoordinate(anchor.lat, anchor.lon, landPolygons)) {
+        regionalSeeds.push({
+          lat: anchor.lat, lon: anchor.lon, score: prediction.score,
+          stage: "StreetCLIP地域再探索"
+        });
+      }
+    }
+  }
+  const selectedRegionalSeeds = selectSpatiallyDistinct(regionalSeeds, 6, 2.0);
+  const streetClipGrid = selectedRegionalSeeds.length
+    ? createJapanRefinementGrid(selectedRegionalSeeds, landPolygons, {
+        radiusKm: 15, stepKm: 3, decimals: 5, stage: "StreetCLIP地域再探索"
+      })
+    : [];
+  const midGridMap = new Map();
+  for (const point of [...baseMidGrid, ...streetClipGrid]) {
+    const key = point.lat.toFixed(5) + "," + point.lon.toFixed(5);
+    if (!midGridMap.has(key)) midGridMap.set(key, point);
+  }
+  const midGrid = [...midGridMap.values()];
   if (!midGrid.length) throw new Error("日本国内の地域再探索地点を作成できませんでした。");
   progress(onProgress, "refine", "上位地域の周辺を約1.5 km間隔で再探索中… "
     + midGrid.length.toLocaleString() + "地点");
@@ -823,7 +984,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   let fineSeeds = selectSpatiallyDistinct(mid, 6, 1.5);
   if (fineSeeds.length < 3) fineSeeds = selectSpatiallyDistinct(mid, 6, 0.5);
   const fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
-    radiusKm: 1.2, stepKm: 0.4, decimals: 5, stage: "詳細再探索"
+    radiusKm: 1.5, stepKm: 0.3, decimals: 5, stage: "詳細再探索"
   });
   if (!fineGrid.length) throw new Error("日本国内の詳細再探索地点を作成できませんでした。");
   progress(onProgress, "fine", "最上位地域を約400 m間隔で詳細再探索中… "
@@ -858,7 +1019,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
       ? nearest.name + "周辺"
       : "日本国内候補 #" + (index + 1);
     const stageLabel = candidate.stage === "詳細再探索" ? "詳細再探索"
-      : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
+      : candidate.stage === "StreetCLIP地域再探索" ? "StreetCLIP地域再探索"
+        : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
     return {
       id: "japan-" + index + "-" + candidate.lat.toFixed(5) + "-" + candidate.lon.toFixed(5),
       name,
@@ -874,11 +1036,15 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
       scoreMeaning: "日本国内候補間のGeoCLIP照合スコア（確率ではありません）",
       searchStage: stageLabel,
       imageUrl: "",
-      imageTitle: "GeoCLIP Japan · coarse-to-fine"
+      imageTitle: "GeoCLIP Japan · coarse-to-fine",
+      streetClipEnabled: streetClipPredictions.length > 0,
+      streetClipTopPrefecture: streetClipPredictions[0]?.name || "",
+      streetClipTopScore: streetClipPredictions[0]?.score ?? null,
+      streetClipPredictions
     };
   });
 
-  progress(onProgress, "ready", "日本国内の三段階位置推定が完了しました。", {
+  progress(onProgress, "ready", "日本国内のGeoCLIP＋地域補助AIによる位置推定が完了しました。", {
     japanGalleryCandidates: coarseCount,
     refinedCandidates: midGrid.length + fineGrid.length,
     topCandidateCount: results.length
