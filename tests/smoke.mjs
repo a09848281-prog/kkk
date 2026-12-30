@@ -90,7 +90,7 @@ assert.match(html, /id="commonsMatches"/);
 assert.match(html, /id="mapEvidence"/);
 assert.match(html, /id="streetViewMatches"/);
 assert.match(app, /seamlessphoto/);
-assert.match(html, /信頼度75\\/100以上/);
+assert.ok(html.includes("信頼度75/100以上"));
 assert.match(app, /analyzeSceneEvidence/);
 assert.match(app, /locateImageJapan/);
 assert.match(app, /日本国内で位置を推定/);
