@@ -381,6 +381,31 @@ function handleModelProgress(info) {
   if (info.message) setProgress(3, info.message);
 }
 
+async function preloadMapLibraries() {
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+    "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  ];
+  if (!("caches" in window)) return { cached: 0, total: urls.length };
+  const cache = await caches.open("nova-geo-map-v0.17.0");
+  let cached = 0;
+  for (const url of urls) {
+    try {
+      const existing = await cache.match(url);
+      if (existing) { cached++; continue; }
+      const response = await fetch(url, { mode: "cors", cache: "force-cache" });
+      if (!response.ok || response.type === "opaque") continue;
+      await cache.put(url, response.clone());
+      cached++;
+    } catch {
+      // Map library fallbacks are optional; core AI preparation can continue.
+    }
+  }
+  return { cached, total: urls.length };
+}
+
 async function prepareOfflineResources() {
   if (state.preloadRunning || state.predictionRunning) return;
   state.preloadRunning = true;
@@ -413,7 +438,9 @@ async function prepareOfflineResources() {
       setProgress(76, info.message || "OCRデータを保存中…");
     });
     await preloadMetadataLibrary();
-    setProgress(94, "アプリ本体・地図表示ライブラリ・日本国内データを確認中…");
+    const mapAssets = await preloadMapLibraries();
+    setProgress(94, "アプリ本体・地図表示ライブラリ・日本国内データを確認中…",
+      "Leaflet " + mapAssets.cached + " / " + mapAssets.total + " ファイルをキャッシュしました。");
     try {
       const registration = await navigator.serviceWorker?.getRegistration?.();
       await registration?.update?.();
