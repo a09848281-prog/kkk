@@ -171,6 +171,9 @@ async function reverseGeocode(seed, onProgress) {
       method: "GET",
       mode: "cors",
       headers: { Accept: "application/json" },
+      // Nominatim's public endpoint requires an identifying Referer or User-Agent.
+      // Send only this application's origin; do not forward the full page URL.
+      referrerPolicy: "origin",
       cache: "no-cache"
     }, {
       attempts: 2,
