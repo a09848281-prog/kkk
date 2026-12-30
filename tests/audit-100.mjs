@@ -191,7 +191,7 @@ verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 312'), "CL
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
 verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "CI runs dedicated landmark recognition regression tests");
-verify(read("THIRD_PARTY_NOTICES.md").includes("Q4 image weights 189 MB + text weights 123 MB"), "license inventory records the selected Q4 artifacts");
+verify(read("THIRD_PARTY_NOTICES.md").includes("Q4 image weights 189 MB + text weights 126 MB"), "license inventory records the selected Q4 artifacts");
 verify(read("docs/BUG_REVIEW.md").includes("| 29 |"), "bug review documents the latest model-budget findings");
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
 verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
