@@ -1,5 +1,5 @@
-import { fetchJsonWithRetry } from "./network.js?v=0.18.0";
-import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.18.0";
+import { fetchJsonWithRetry } from "./network.js?v=0.19.0";
+import { parseKartaViewPhotos, rankKartaViewMatches } from "./osint-engine.js?v=0.19.0";
 
 export const REGIONAL_ENGINE_VERSION = "0.16.0";
 export const REGIONAL_LIMITS = Object.freeze({
