@@ -299,7 +299,7 @@ export async function loadDinoVprModel(onProgress = () => {}) {
 }
 
 export const PUBLIC_LANDMARK_CLIP_MODEL_ID = "Xenova/clip-vit-base-patch32";
-export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 125.8;
+export const PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 312;
 
 export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
   if (publicLandmarkClassifierPromise) return publicLandmarkClassifierPromise;
@@ -310,12 +310,12 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
     }
     configureRuntime(transformers.env);
     progress(onProgress, "landmark-clip-runtime",
-      "独立ランドマーク認識 CLIP Q4F16（統合モデル重み約126 MB）を準備中…");
+      "独立ランドマーク認識 CLIP Q4 CPU（画像189 MB＋文章123 MB）を準備中…");
     const classifier = await retryOperation(() => withTimeout(
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_CLIP_MODEL_ID, {
         device: "wasm",
         dtype: "q4",
-        progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4f16.onnx")
+        progress_callback: modelProgress(onProgress, "clip-vit-base-patch32-q4.onnx")
       }),
       900000,
       "ランドマーク認識CLIPの取得・初期化が15分でタイムアウトしました。"
@@ -328,7 +328,7 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
         + (error?.message ? " " + error.message : ""))
     });
     progress(onProgress, "landmark-clip-ready",
-      "独立ランドマーク認識CLIP Q4F16 / WASMの準備完了。");
+      "独立ランドマーク認識CLIP Q4 / WASM CPUの準備完了。");
     return classifier;
   })().catch((error) => {
     publicLandmarkClassifierPromise = null;
