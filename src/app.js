@@ -1074,7 +1074,7 @@ async function compareLandmarks() {
     renderCandidates(results);
     updateMap(results);
     setProgress(78, "④ GeoCLIP候補を表示しました。独立ランドマーク認識を開始します…",
-      "写真・イラスト2方式のCLIP照合を追加します。モデルは初回約200 MBです。");
+      "写真・イラスト2方式のCLIP照合を追加します。モデルは初回約312 MBです。");
     await yieldToBrowser();
 
     // The separate CLIP head recognizes named landmarks from the image itself.
