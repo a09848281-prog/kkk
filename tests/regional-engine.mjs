@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import {
+  REGIONAL_LIMITS,
+  isValidJapanSeed,
+  haversineMeters,
+  normalizeRegionalSeeds,
+  normalizeMunicipality,
+  relationToAreaId,
+  buildRegionalOverpassQuery,
+  extractRoadIntersections,
+  extractRegionalFeatures,
+  extractVisualClues,
+  summarizeRegionalReport,
+  attachRegionalStreetEvidence
+} from "../src/regional-engine.js";
+
+let checks = 0;
+function test(name, fn) {
+  fn();
+  checks++;
+  console.log("ok", checks, "-", name);
+}
+
+test("Japan coordinates are accepted", () => {
+  assert.equal(isValidJapanSeed({ lat: 35.6812, lon: 139.7671 }), true);
+});
+test("coordinates outside Japan's coarse bounds are rejected", () => {
+  assert.equal(isValidJapanSeed({ lat: 37.5665, lon: 126.978 }), false);
+  assert.equal(isValidJapanSeed({ lat: 35.68, lon: 121.4 }), false);
+});
+test("non-finite and missing coordinates are rejected", () => {
+  assert.equal(isValidJapanSeed({ lat: NaN, lon: 139 }), false);
+  assert.equal(isValidJapanSeed({}), false);
+});
+test("haversine distance is approximately correct for one degree latitude", () => {
+  const distance = haversineMeters({ lat: 35, lon: 139 }, { lat: 36, lon: 139 });
+  assert.ok(distance > 111000 && distance < 112500);
+});
+test("haversine returns infinity for invalid coordinates", () => {
+  assert.equal(haversineMeters({ lat: 0, lon: 0 }, { lat: 35, lon: 139 }), Infinity);
+});
+test("seed normalization filters invalid coordinates", () => {
+  const result = normalizeRegionalSeeds([
+    { id: "valid", lat: 35.68, lon: 139.76 },
+    { id: "invalid", lat: 50, lon: 139 }
+  ]);
+  assert.deepEqual(result.map((item) => item.id), ["valid"]);
+});
+test("seed normalization removes nearby duplicates", () => {
+  const result = normalizeRegionalSeeds([
+    { id: "a", lat: 35.6810, lon: 139.7670 },
+    { id: "b", lat: 35.6811, lon: 139.7671 },
+    { id: "c", lat: 35.71, lon: 139.80 }
+  ], 3, 500);
+  assert.deepEqual(result.map((item) => item.id), ["a", "c"]);
+});
+test("seed normalization obeys a hard candidate limit", () => {
+  const items = Array.from({ length: 8 }, (_, index) => ({
+    id: String(index), lat: 35 + index * 0.1, lon: 139
+  }));
+  assert.equal(normalizeRegionalSeeds(items, 2, 0).length, 2);
+});
+test("seed normalization bounds untrusted candidate labels", () => {
+  const [seed] = normalizeRegionalSeeds([{
+    id: "x".repeat(500), name: "n".repeat(500), region: "r".repeat(500), lat: 35, lon: 139
+  }]);
+  assert.equal(seed.id.length, 120);
+  assert.equal(seed.name.length, 120);
+  assert.equal(seed.region.length, 80);
+});
+test("municipality parser extracts prefecture and city", () => {
+  const item = normalizeMunicipality({
+    address: { state: "東京都", city: "港区" },
+    osm_type: "relation", osm_id: 12345, category: "boundary", addresstype: "city"
+  });
+  assert.equal(item.prefecture, "東京都");
+  assert.equal(item.municipality, "港区");
+  assert.equal(item.relationId, 12345);
+});
+test("municipality parser can identify a ward or district", () => {
+  const item = normalizeMunicipality({ address: { state: "東京都", city: "新宿区", suburb: "西新宿" } });
+  assert.equal(item.municipality, "西新宿");
+  assert.equal(item.prefecture, "東京都");
+});
+test("untrusted non-boundary relation is not used as an administrative area", () => {
+  const item = normalizeMunicipality({
+    address: { state: "東京都", city: "港区" },
+    osm_type: "relation", osm_id: 999, category: "route", addresstype: "road"
+  });
+  assert.equal(item.relationId, null);
+});
+test("valid OSM relation is converted to Overpass area id", () => {
+  assert.equal(relationToAreaId(123), 3600000123);
+});
+test("invalid OSM relation identifiers are rejected", () => {
+  assert.equal(relationToAreaId(0), null);
+  assert.equal(relationToAreaId(-1), null);
+  assert.equal(relationToAreaId(2_000_000_001), null);
+});
+test("administrative Overpass query is restricted to the expected area", () => {
+  const query = buildRegionalOverpassQuery(
+    { lat: 35.68, lon: 139.76 },
+    { relationId: 123 }
+  );
+  assert.match(query, /area\(3600000123\)/);
+  assert.match(query, /building/);
+  assert.match(query, /highway/);
+});
+test("Overpass element limit is clamped", () => {
+  const query = buildRegionalOverpassQuery(
+    { lat: 35.68, lon: 139.76 },
+    { relationId: 123, maxElements: 999999 }
+  );
+  assert.match(query, /out body center geom 5000;/);
+});
+test("fallback query uses a bounded search radius", () => {
+  const query = buildRegionalOverpassQuery(
+    { lat: 35.68, lon: 139.76 },
+    { radiusMeters: 999999 }
+  );
+  assert.match(query, /around:5000,35\.680000,139\.760000/);
+});
+test("invalid seed coordinates cannot enter an Overpass query", () => {
+  assert.throws(() => buildRegionalOverpassQuery({ lat: 70, lon: 139 }), /座標/);
+});
+test("three road ways sharing a node produce a junction candidate", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [10, 100], geometry: [{ lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }], tags: { highway: "residential", name: "A通り" } },
+    { type: "way", id: 2, nodes: [100, 20], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.002, lon: 139.001 }], tags: { highway: "tertiary", name: "B通り" } },
+    { type: "way", id: 3, nodes: [100, 30], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.001, lon: 139.002 }], tags: { highway: "service" } }
+  ];
+  const result = extractRoadIntersections(elements);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].roadCount, 3);
+  assert.deepEqual(result[0].roadNames, ["A通り", "B通り"]);
+});
+test("two connected roads without crossing tags are not misclassified as a junction", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [1, 100], geometry: [{ lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }], tags: { highway: "residential" } },
+    { type: "way", id: 2, nodes: [100, 2], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.002, lon: 139 }], tags: { highway: "residential" } }
+  ];
+  assert.equal(extractRoadIntersections(elements).length, 0);
+});
+test("tagged traffic-signal nodes remain useful even with two attached roads", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [1, 100], geometry: [{ lat: 35, lon: 139 }, { lat: 35.001, lon: 139 }], tags: { highway: "residential" } },
+    { type: "way", id: 2, nodes: [100, 2], geometry: [{ lat: 35.001, lon: 139 }, { lat: 35.002, lon: 139 }], tags: { highway: "residential" } },
+    { type: "node", id: 100, lat: 35.001, lon: 139, tags: { highway: "traffic_signals" } }
+  ];
+  const result = extractRoadIntersections(elements);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].trafficSignal, true);
+});
+test("intersection geometry without coordinates is safely omitted", () => {
+  const elements = [
+    { type: "way", id: 1, nodes: [1, 100], geometry: [], tags: { highway: "residential" } },
+    { type: "way", id: 2, nodes: [100, 2], geometry: [], tags: { highway: "residential" } },
+    { type: "way", id: 3, nodes: [100, 3], geometry: [], tags: { highway: "residential" } }
+  ];
+  assert.deepEqual(extractRoadIntersections(elements), []);
+});
+test("regional extraction deduplicates repeated OSM element IDs", () => {
+  const result = extractRegionalFeatures([
+    { type: "node", id: 1, lat: 35, lon: 139, tags: { amenity: "school", name: "学校" } },
+    { type: "node", id: 1, lat: 35, lon: 139, tags: { amenity: "school", name: "学校" } }
+  ]);
+  assert.equal(result.counts.elements, 1);
+  assert.equal(result.counts.pois, 1);
+});
+test("missing building heights are null, not zero", () => {
+  const result = extractRegionalFeatures([
+    { type: "way", id: 77, center: { lat: 35, lon: 139 }, tags: { building: "house" } }
+  ]);
+  assert.equal(result.buildings[0].height, null);
+  assert.equal(result.buildings[0].levels, null);
+});
+test("building and road feature counts are separated from public facilities", () => {
+  const result = extractRegionalFeatures([
+    { type: "way", id: 1, center: { lat: 35, lon: 139 }, nodes: [1, 2], geometry: [{ lat: 35, lon: 139 }, { lat: 35.1, lon: 139.1 }], tags: { highway: "residential" } },
+    { type: "way", id: 2, center: { lat: 35, lon: 139 }, tags: { building: "school" } },
+    { type: "node", id: 3, lat: 35, lon: 139, tags: { amenity: "school" } }
+  ]);
+  assert.equal(result.counts.roads, 1);
+  assert.equal(result.counts.buildings, 1);
+  assert.equal(result.counts.pois, 1);
+});
+test("visual clue extraction detects a red region without claiming it is a house", () => {
+  const pixels = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = 220; pixels[i + 1] = 220; pixels[i + 2] = 220; pixels[i + 3] = 255;
+  }
+  for (let y = 10; y < 25; y++) for (let x = 10; x < 25; x++) {
+    const i = (y * 64 + x) * 4;
+    pixels[i] = 220; pixels[i + 1] = 20; pixels[i + 2] = 20;
+  }
+  const canvas = { width: 64, height: 64, getContext: () => ({ getImageData: () => ({ data: pixels }) }) };
+  const result = extractVisualClues(canvas);
+  assert.ok(result.redRatio > 0);
+  assert.ok(result.redRegions.length > 0);
+  assert.match(result.note, /建物と断定しません/);
+});
+test("visual clue extraction handles missing canvas safely", () => {
+  const result = extractVisualClues(null);
+  assert.equal(result.usable, false);
+  assert.equal(result.redRegions.length, 0);
+});
+test("report summary aggregates regional counts", () => {
+  const summary = summarizeRegionalReport([
+    { features: { counts: { roads: 3, buildings: 4, intersections: 2, pois: 5 }, truncated: false } },
+    { features: { counts: { roads: 7, buildings: 8, intersections: 6, pois: 9 }, truncated: true } }
+  ]);
+  assert.deepEqual(summary, {
+    municipalities: 2, roads: 10, buildings: 12, intersections: 8, pois: 14, truncated: true
+  });
+});
+test("KartaView latitude/longitude fields are linked to their nearest intersection", () => {
+  const report = {
+    regions: [{
+      features: {
+        intersections: [{ id: "j1", lat: 35.6812, lon: 139.7671, streetReferences: [] }]
+      }
+    }],
+    summary: {}
+  };
+  attachRegionalStreetEvidence(report, [{
+    id: "photo-1", latitude: 35.6813, longitude: 139.7672,
+    pageUrl: "https://example.org/photo/1", visualMatches: 8
+  }]);
+  assert.equal(report.streetReferences.length, 1);
+  assert.equal(report.streetReferences[0].intersectionId, "j1");
+  assert.ok(report.streetReferences[0].distanceMeters < 100);
+});
+test("KartaView photos outside Japan are ignored", () => {
+  const report = { regions: [{ features: { intersections: [{ id: "j", lat: 35.68, lon: 139.76 }] } }], summary: {} };
+  attachRegionalStreetEvidence(report, [{ id: "x", latitude: 48, longitude: 2 }]);
+  assert.equal(report.streetReferences.length, 0);
+});
+test("KartaView photo far from an intersection is not attached", () => {
+  const report = { regions: [{ features: { intersections: [{ id: "j", lat: 35.68, lon: 139.76 }] } }], summary: {} };
+  attachRegionalStreetEvidence(report, [{ id: "x", latitude: 35.70, longitude: 139.80 }], 50);
+  assert.equal(report.streetReferences.length, 0);
+});
+test("regional engine hard limits remain conservative", () => {
+  assert.equal(REGIONAL_LIMITS.maxSeeds, 3);
+  assert.ok(REGIONAL_LIMITS.maxElements <= 5000);
+  assert.ok(REGIONAL_LIMITS.maxIntersections <= 500);
+});
+
+console.log("\nRegional engine regression tests passed:", checks);
