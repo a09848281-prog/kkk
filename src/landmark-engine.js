@@ -77,6 +77,47 @@ function getCoordinateBatchSize() {
   return isAppleMobile || memory <= 4 ? 512 : memory >= 8 ? 2048 : 1024;
 }
 
+function createPredictionDeadlineError(stage = "解析") {
+  const error = new Error(stage + "が高速解析の時間上限に到達しました。AIデータの初回準備後に再実行してください。");
+  error.name = "PredictionDeadlineError";
+  error.code = "ANALYSIS_DEADLINE";
+  return error;
+}
+
+function assertPredictionDeadline(deadlineAt, stage = "解析") {
+  if (Number.isFinite(deadlineAt) && Date.now() >= deadlineAt) {
+    throw createPredictionDeadlineError(stage);
+  }
+}
+
+/** Deterministically retains points across occupied half-degree geographic cells. */
+export function sampleSpatiallyDistributedCoordinates(points, limit = 2000) {
+  if (!Array.isArray(points) || !points.length) return [];
+  const maximum = Math.max(1, Math.min(points.length, Math.floor(Number(limit) || 2000)));
+  if (points.length <= maximum) return points.slice();
+  const buckets = new Map();
+  for (const point of points) {
+    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) continue;
+    const key = Math.floor(point.lat * 2) + ":" + Math.floor(point.lon * 2);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(point);
+  }
+  const groups = [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, group]) => group);
+  const selected = [];
+  for (let round = 0; selected.length < maximum; round++) {
+    let added = false;
+    for (const group of groups) {
+      if (group[round]) {
+        selected.push(group[round]);
+        added = true;
+        if (selected.length >= maximum) break;
+      }
+    }
+    if (!added) break;
+  }
+  return selected;
+}
+
 export async function loadLandmarks() {
   const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.20.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
@@ -1234,8 +1275,14 @@ export function rawImageFromCanvas(RawImageClass, canvas) {
   return new RawImageClass(pixels.data, canvas.width, canvas.height, 4);
 }
 
-async function embedRawImage(models, input, label = "写真") {
+async function embedRawImage(models, input, label = "写真", deadlineAt = Infinity) {
   let image;
+  const timeoutFor = (maximum) => {
+    if (!Number.isFinite(deadlineAt)) return maximum;
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 100) throw createPredictionDeadlineError(label);
+    return Math.max(100, Math.min(maximum, remaining));
+  };
   try {
     if (input && typeof input.getContext === "function") {
       try {
@@ -1250,15 +1297,15 @@ async function embedRawImage(models, input, label = "写真") {
         }
       }
     } else if (typeof Blob !== "undefined" && input instanceof Blob) {
-      image = await withTimeout(models.RawImage.fromBlob(input), 90000,
-        label + "のデコードが90秒でタイムアウトしました。");
+      image = await withTimeout(models.RawImage.fromBlob(input), timeoutFor(90000),
+        label + "のデコードが時間上限でタイムアウトしました。");
     } else {
       throw new TypeError(label + "の入力形式が未対応です。");
     }
-    const inputs = await withTimeout(models.processor(image), 90000,
-      label + "の画像前処理が90秒でタイムアウトしました。");
-    const output = await withTimeout(models.visionModel(inputs), 180000,
-      label + "のGeoCLIP特徴抽出が3分でタイムアウトしました。");
+    const inputs = await withTimeout(models.processor(image), timeoutFor(90000),
+      label + "の画像前処理が時間上限でタイムアウトしました。");
+    const output = await withTimeout(models.visionModel(inputs), timeoutFor(180000),
+      label + "のGeoCLIP特徴抽出が時間上限でタイムアウトしました。");
     const tensor = output?.image_embeds;
     if (!tensor?.data?.length) throw new Error("GeoCLIP vision_modelからimage_embedsが返されませんでした。");
     return embeddingFromTensor(tensor);
@@ -1279,16 +1326,19 @@ async function imageEmbedding(models, imageInput, onProgress = () => {}, options
   const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
   if (!isCanvas && !isBlob) throw new TypeError("Canvasまたは画像Blobを指定してください。");
   try {
+    // The fast path uses one full-scene view. It preserves skyline, road layout,
+    // terrain and buildings while avoiding multiple sequential WASM inferences.
     const crops = isCanvas
-      ? createMultiCropCanvases(imageInput, options.multiCrop !== false, options.multiCropCount || 3)
+      ? createMultiCropCanvases(imageInput, options.fastMode ? false : options.multiCrop !== false, options.multiCropCount || 3)
       : [imageInput];
     const vectors = [];
     for (let index = 0; index < crops.length; index++) {
+      assertPredictionDeadline(options.deadlineAt, "GeoCLIP画像特徴抽出");
       onProgress({
         status: "analysis",
         message: "GeoCLIP画像特徴を抽出中… crop " + (index + 1) + " / " + crops.length
       });
-      vectors.push(await embedRawImage(models, crops[index], "画像crop " + (index + 1)));
+      vectors.push(await embedRawImage(models, crops[index], "画像crop " + (index + 1), options.deadlineAt));
     }
     if (vectors.length === 1) return vectors[0];
     const combined = new Float32Array(vectors[0].length);
@@ -1428,7 +1478,7 @@ async function writeCoordinateEmbeddingBatch(db, records) {
   });
 }
 
-async function getOrComputeCoordinateEmbeddings(models, coordinates, phase) {
+async function getOrComputeCoordinateEmbeddings(models, coordinates, phase, deadlineAt = Infinity) {
   const db = await openCoordinateEmbeddingDb();
   const embeddings = await readCoordinateEmbeddingBatch(db, coordinates);
   const missing = coordinates.filter((point) => !embeddings.has(coordinateEmbeddingKey(point)));
@@ -1444,8 +1494,10 @@ async function getOrComputeCoordinateEmbeddings(models, coordinates, phase) {
     const tensor = new models.Tensor("float32", flat, [missing.length, 2]);
     let output;
     try {
-      output = await withTimeout(models.locationModel({ location: tensor }), 120000,
-        "GeoCLIPの座標特徴計算が120秒でタイムアウトしました。");
+      assertPredictionDeadline(deadlineAt, phase + "の座標特徴計算");
+      const remaining = Number.isFinite(deadlineAt) ? Math.max(100, deadlineAt - Date.now()) : 120000;
+      output = await withTimeout(models.locationModel({ location: tensor }), Math.min(120000, remaining),
+        "GeoCLIPの座標特徴計算が時間上限に到達しました。");
     } catch (error) {
       throw new Error("GeoCLIP座標モデルの" + phase + "に失敗しました: "
         + (error?.message || String(error)));
@@ -1499,7 +1551,7 @@ async function precomputeCoordinateEmbeddings(models, coordinates, onProgress = 
   return { total: coordinates.length, cached, computed, persisted };
 }
 
-async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan) {
+async function scoreCoordinates(models, imageVector, coordinates, onProgress, phase, progressStart, progressSpan, deadlineAt = Infinity) {
   const ranked = [];
   if (!coordinates.length) return ranked;
   const batchSize = getCoordinateBatchSize();
@@ -1507,8 +1559,15 @@ async function scoreCoordinates(models, imageVector, coordinates, onProgress, ph
   let totalComputed = 0;
 
   for (let start = 0; start < coordinates.length; start += batchSize) {
+    if (Number.isFinite(deadlineAt) && Date.now() >= deadlineAt) break;
     const chunk = coordinates.slice(start, Math.min(start + batchSize, coordinates.length));
-    const result = await getOrComputeCoordinateEmbeddings(models, chunk, phase);
+    let result;
+    try {
+      result = await getOrComputeCoordinateEmbeddings(models, chunk, phase, deadlineAt);
+    } catch (error) {
+      if (Number.isFinite(deadlineAt) && Date.now() >= deadlineAt) break;
+      throw error;
+    }
     totalCacheHits += result.cacheHits;
     totalComputed += result.computedCount;
 
@@ -1573,6 +1632,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   const isCanvas = imageInput && typeof imageInput.getContext === "function";
   const isBlob = typeof Blob !== "undefined" && imageInput instanceof Blob;
   if (!isCanvas && !isBlob) throw new TypeError("位置推定する写真のCanvasまたはBlobを指定してください。");
+  const fastMode = options.fastMode === true;
+  const deadlineAt = Number.isFinite(options.deadlineAt) ? options.deadlineAt : Infinity;
 
   if (isCanvas) {
     const signal = assessPhotoInformation(imageInput);
@@ -1580,6 +1641,7 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
       throw new Error("この写真は単色・強いぼけ・情報不足の可能性があり、信頼できる位置候補を作れません。文字・道路・建物・山並みなどが写った写真を使ってください。");
     }
   }
+  assertPredictionDeadline(deadlineAt, "GeoCLIP開始前");
 
   let streetClipPredictions = [];
   const useStreetClip = options.useStreetClip === true && ALLOW_NONCOMMERCIAL_MODELS;
@@ -1594,15 +1656,31 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
         "StreetCLIPは利用できなかったためGeoCLIP単独で続行します: " + (error?.message || String(error)));
     }
   }
-  const models = await loadGeoClipModels(onProgress);
-  progress(onProgress, "analysis", "画像を画素データから直接読み取り、GeoCLIP特徴を抽出中…");
-  const imageVector = await imageEmbedding(models, imageInput, onProgress, options);
 
+  let models;
+  if (fastMode && Number.isFinite(deadlineAt)) {
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 250) throw createPredictionDeadlineError("GeoCLIPモデル準備");
+    models = await withTimeout(loadGeoClipModels(onProgress), remaining,
+      "GeoCLIPモデルの準備が高速解析の時間上限に到達しました。初回AIデータ準備を完了してから再実行してください。");
+  } else {
+    models = await loadGeoClipModels(onProgress);
+  }
+
+  progress(onProgress, "analysis", "画像全体を1回だけGeoCLIPへ入力して特徴を抽出中…");
+  const imageVector = await imageEmbedding(models, imageInput, onProgress, {
+    ...options,
+    fastMode
+  });
+
+  assertPredictionDeadline(deadlineAt, "日本国内GPS候補の読み込み");
   progress(onProgress, "gallery", "日本の都道府県陸地境界と国内GPS候補を読み込んでいます…");
   const [allCoordinates, landPolygons] = await Promise.all([
     loadCoordinateGallery(),
     loadJapanLandGeometry()
   ]);
+  assertPredictionDeadline(deadlineAt, "日本国内GPS候補の抽出");
+
   const limit = Number.isInteger(options.maxGalleryEntries)
     ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
     : allCoordinates.length;
@@ -1616,72 +1694,125 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
   }
 
   const coarseCount = japanCoordinates.length;
-  progress(onProgress, "coarse", "日本国内だけを粗探索中… " + coarseCount.toLocaleString() + "地点");
+  const coarseInput = fastMode
+    ? sampleSpatiallyDistributedCoordinates(japanCoordinates,
+        options.fastMaxGalleryEntries || 1800)
+    : japanCoordinates;
+  progress(onProgress, "coarse",
+    (fastMode ? "日本全国を均等サンプリングして粗探索中… " : "日本国内だけを粗探索中… ")
+      + coarseInput.length.toLocaleString() + " / " + coarseCount.toLocaleString() + "地点");
   const coarse = await scoreCoordinates(
-    models, imageVector, japanCoordinates, onProgress,
-    "全国粗探索", 8, 40
+    models, imageVector, coarseInput, onProgress,
+    "全国粗探索", 8, 40, deadlineAt
   );
 
-  // A separate, fixed 8 km grid spans every prefecture. This avoids relying
-  // exclusively on the sparse worldwide gallery's Japanese coordinate samples.
   const allPrefectureNames = [...new Set(landPolygons
     .map((polygon) => String(polygon.prefectureName || polygon.name || ""))
     .filter(Boolean))];
-  const nationwideGrid = createPrefectureCoverageGrid(allPrefectureNames, landPolygons, {
+  const nationwideGridFull = createPrefectureCoverageGrid(allPrefectureNames, landPolygons, {
     stepKm: 8,
     maxPointsPerPolygon: 900,
     stage: "全国格子再探索"
   });
-  progress(onProgress, "nationwide-grid",
-    "日本全国の独立格子を約8 km間隔で追加照合中… " + nationwideGrid.length.toLocaleString() + "地点");
-  const nationwide = await scoreCoordinates(
-    models, imageVector, nationwideGrid, onProgress,
-    "全国格子再探索", 48, 8
-  );
-  const nationalRanking = mergeRankedCoordinates(coarse, nationwide);
-  const coarseSeeds = selectSpatiallyDistinct(nationalRanking, 14, 8);
-  const baseMidGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
-    radiusKm: 4.5, stepKm: 1.5, decimals: 5, stage: "地域再探索"
-  });
-  // Cover the full land polygons of the top predicted prefectures, not only
-  // a radius around each prefectural capital. A per-polygon cap bounds runtime.
-  const streetClipGrid = streetClipPredictions.length
-    ? createPrefectureCoverageGrid(
-        streetClipPredictions.slice(0, 3).map((item) => item.name),
-        landPolygons,
-        { stepKm: 8, maxPointsPerPolygon: 700 }
-      )
-    : [];
-  const midGridMap = new Map();
-  for (const point of [...baseMidGrid, ...streetClipGrid]) {
-    const key = point.lat.toFixed(5) + "," + point.lon.toFixed(5);
-    if (!midGridMap.has(key)) midGridMap.set(key, point);
+  const nationwideGrid = fastMode
+    ? sampleSpatiallyDistributedCoordinates(nationwideGridFull,
+        options.fastMaxNationwideEntries || 1400)
+    : nationwideGridFull;
+  let nationwide = [];
+  if (!Number.isFinite(deadlineAt) || Date.now() < deadlineAt - 700) {
+    progress(onProgress, "nationwide-grid",
+      (fastMode ? "日本全国の事前計算済み格子を均等照合中… " : "日本全国の独立格子を約8 km間隔で追加照合中… ")
+        + nationwideGrid.length.toLocaleString() + "地点");
+    nationwide = await scoreCoordinates(
+      models, imageVector, nationwideGrid, onProgress,
+      "全国格子再探索", 48, 8, deadlineAt
+    );
   }
-  const midGrid = [...midGridMap.values()];
-  if (!midGrid.length) throw new Error("日本国内の地域再探索地点を作成できませんでした。");
-  progress(onProgress, "refine", "上位地域の周辺を約1.5 km間隔で再探索中… "
-    + midGrid.length.toLocaleString() + "地点");
-  const mid = await scoreCoordinates(
-    models, imageVector, midGrid, onProgress,
-    "地域再探索", 56, 24
-  );
 
-  let fineSeeds = selectSpatiallyDistinct(mid, 6, 1.5);
-  if (fineSeeds.length < 3) fineSeeds = selectSpatiallyDistinct(mid, 6, 0.5);
-  const fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
-    radiusKm: 1.5, stepKm: 0.3, decimals: 5, stage: "詳細再探索"
-  });
-  if (!fineGrid.length) throw new Error("日本国内の詳細再探索地点を作成できませんでした。");
-  progress(onProgress, "fine", "最上位地域を約300 m間隔で詳細再探索中… "
-    + fineGrid.length.toLocaleString() + "地点");
-  const fine = await scoreCoordinates(
-    models, imageVector, fineGrid, onProgress,
-    "詳細再探索", 82, 18
-  );
+  const nationalRanking = mergeRankedCoordinates(coarse, nationwide);
+  if (!nationalRanking.length) {
+    throw Number.isFinite(deadlineAt) && Date.now() >= deadlineAt
+      ? createPredictionDeadlineError("日本全国の粗探索")
+      : new Error("日本国内の候補を採点できませんでした。");
+  }
+
+  let mid = [];
+  let fine = [];
+  let midGrid = [];
+  let fineGrid = [];
+  if (!Number.isFinite(deadlineAt) || Date.now() < deadlineAt - 1800) {
+    const coarseSeeds = selectSpatiallyDistinct(nationalRanking,
+      fastMode ? 8 : 14, fastMode ? 8 : 8);
+    const baseMidGrid = createJapanRefinementGrid(coarseSeeds, landPolygons, {
+      radiusKm: 4.5,
+      stepKm: fastMode ? 2.0 : 1.5,
+      decimals: 5,
+      stage: "地域再探索"
+    });
+    const streetClipGrid = streetClipPredictions.length
+      ? createPrefectureCoverageGrid(
+          streetClipPredictions.slice(0, 3).map((item) => item.name),
+          landPolygons,
+          { stepKm: 8, maxPointsPerPolygon: 700 }
+        )
+      : [];
+    const midGridMap = new Map();
+    for (const point of [...baseMidGrid, ...streetClipGrid]) {
+      const key = point.lat.toFixed(5) + "," + point.lon.toFixed(5);
+      if (!midGridMap.has(key)) midGridMap.set(key, point);
+    }
+    const midGridAll = [...midGridMap.values()];
+    midGrid = fastMode
+      ? sampleSpatiallyDistributedCoordinates(midGridAll, options.fastMaxRegionalEntries || 240)
+      : midGridAll;
+    if (midGrid.length) {
+      progress(onProgress, "refine",
+        (fastMode ? "上位地域を絞って追加照合中… " : "上位地域の周辺を約1.5 km間隔で再探索中… ")
+          + midGrid.length.toLocaleString() + "地点");
+      mid = await scoreCoordinates(
+        models, imageVector, midGrid, onProgress,
+        "地域再探索", 56, 24, deadlineAt
+      );
+    }
+  }
+
+  if (fastMode) {
+    if (mid.length && Date.now() < deadlineAt - 1400) {
+      let fineSeeds = selectSpatiallyDistinct(mid, 3, 1.5);
+      if (fineSeeds.length < 2) fineSeeds = selectSpatiallyDistinct(mid, 3, 0.5);
+      fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
+        radiusKm: 1.2, stepKm: 0.6, decimals: 5, stage: "短時間詳細再探索"
+      });
+      fineGrid = sampleSpatiallyDistributedCoordinates(fineGrid,
+        options.fastMaxFineEntries || 90);
+      if (fineGrid.length) {
+        progress(onProgress, "fine-fast",
+          "上位地点だけを短時間で追加精査中… " + fineGrid.length.toLocaleString() + "地点");
+        fine = await scoreCoordinates(
+          models, imageVector, fineGrid, onProgress,
+          "短時間詳細再探索", 82, 18, deadlineAt
+        );
+      }
+    }
+  } else {
+    let fineSeeds = selectSpatiallyDistinct(mid, 6, 1.5);
+    if (fineSeeds.length < 3) fineSeeds = selectSpatiallyDistinct(mid, 6, 0.5);
+    fineGrid = createJapanRefinementGrid(fineSeeds, landPolygons, {
+      radiusKm: 1.5, stepKm: 0.3, decimals: 5, stage: "詳細再探索"
+    });
+    if (!fineGrid.length) throw new Error("日本国内の詳細再探索地点を作成できませんでした。");
+    progress(onProgress, "fine", "最上位地域を約300 m間隔で詳細再探索中… "
+      + fineGrid.length.toLocaleString() + "地点");
+    fine = await scoreCoordinates(
+      models, imageVector, fineGrid, onProgress,
+      "詳細再探索", 82, 18, deadlineAt
+    );
+  }
 
   const combined = mergeRankedCoordinates(coarse, nationwide, mid, fine);
+  if (!combined.length) throw new Error("日本国内の候補を作成できませんでした。");
   const topK = Math.max(1, Math.min(20, Number(options.topK) || 10));
-  let selected = selectSpatiallyDistinct(combined, topK, 0.8);
+  let selected = selectSpatiallyDistinct(combined, topK, fastMode ? 1.2 : 0.8);
   if (selected.length < topK) {
     const used = new Set(selected.map((item) => item.lat.toFixed(5) + "," + item.lon.toFixed(5)));
     for (const item of combined) {
@@ -1703,8 +1834,8 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     const name = nearest && nearestDistance <= 5
       ? nearest.name + "周辺"
       : "日本国内候補 #" + (index + 1);
-    const stageLabel = candidate.stage === "詳細再探索" ? "詳細再探索"
-      : candidate.stage === "StreetCLIP地域再探索" ? "StreetCLIP地域再探索"
+    const stageLabel = candidate.stage === "短時間詳細再探索" ? "短時間詳細再探索"
+      : candidate.stage === "詳細再探索" ? "詳細再探索"
         : candidate.stage === "全国格子再探索" ? "全国格子再探索"
           : candidate.stage === "地域再探索" ? "地域再探索" : "全国粗探索";
     return {
@@ -1730,12 +1861,16 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
     };
   });
 
-  progress(onProgress, "ready", "日本国内のGeoCLIP＋地域補助AIによる位置推定が完了しました。", {
-    japanGalleryCandidates: coarseCount,
-    nationwideGridCandidates: nationwideGrid.length,
-    refinedCandidates: midGrid.length + fineGrid.length,
-    topCandidateCount: results.length
-  });
+  progress(onProgress, "ready",
+    fastMode ? "高速GeoCLIP位置推定が時間上限内で完了しました。" : "日本国内のGeoCLIP＋地域補助AIによる位置推定が完了しました。",
+    {
+      japanGalleryCandidates: coarseCount,
+      searchedGalleryCandidates: coarseInput.length,
+      nationwideGridCandidates: nationwideGrid.length,
+      refinedCandidates: midGrid.length + fineGrid.length,
+      fastMode,
+      truncatedByTimeBudget: Number.isFinite(deadlineAt) && Date.now() >= deadlineAt
+    });
   return results;
 }
 
