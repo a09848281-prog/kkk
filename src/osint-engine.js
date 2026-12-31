@@ -924,10 +924,34 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   );
 }
 
-export function fuseLocationEvidence(candidates, evidence = {}, regionalReport = null) {
+export function fuseLocationEvidence(candidates, evidence = {}, regionalReport = null, landmarkRecognition = null) {
   const osmItems = Array.isArray(evidence.osm) ? evidence.osm : [];
   const commonsItems = Array.isArray(evidence.commons) ? evidence.commons : [];
   const streetItems = Array.isArray(evidence.streetView) ? evidence.streetView : [];
+  const bestLandmark = landmarkRecognition?.bestJapanLandmark || null;
+  const landmarkConfidence = bestLandmark?.confidenceLevel || "weak";
+  const canUseLandmark = Boolean(bestLandmark && bestLandmark.winsOverall
+    && ["strong", "medium"].includes(landmarkConfidence)
+    && Number.isFinite(bestLandmark.lat) && Number.isFinite(bestLandmark.lon));
+  const landmarkPointsFor = (latitude, longitude) => {
+    if (!canUseLandmark) return { points: 0, distanceKm: null };
+    const distanceKm = haversineKm(latitude, longitude, bestLandmark.lat, bestLandmark.lon);
+    if (landmarkConfidence === "strong") {
+      return {
+        points: distanceKm <= 1.5 ? 96
+          : distanceKm <= 5 ? 68
+            : distanceKm <= 12 ? 28 : 0,
+        distanceKm
+      };
+    }
+    return {
+      points: distanceKm <= 1.5 ? 58
+        : distanceKm <= 5 ? 36
+          : distanceKm <= 10 ? 12 : 0,
+      distanceKm
+    };
+  };
+
   const ranked = (candidates || []).map((candidate, index) => {
     const osm = osmItems.find((item) => item.candidateId === candidate.id) || null;
     const mapNameMatches = Math.min(3, osm?.textMatches?.length || 0);
@@ -958,13 +982,16 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
     const regionalMatches = (regionalReport?.strongReferenceMatches || [])
       .filter((item) => item.strongVisualMatch === true && item.candidateId === candidate.id);
     const regionalVisualMatches = regionalMatches.length;
+    const landmarkMatch = landmarkPointsFor(candidate.lat, candidate.lon);
     const streetViewPoints = Math.min(2, streetVisualMatches) * 8;
     const regionalVisualPoints = Math.min(2, regionalVisualMatches) * 24;
     const combinedEvidencePoints = baseRankPoints + mapNamePoints + commonsGpsPoints
-      + streetViewPoints + regionalVisualPoints;
+      + streetViewPoints + regionalVisualPoints + landmarkMatch.points;
     let evidenceStrength = "未検証 — AI類似度の順位のみ";
     if (regionalVisualMatches > 0) evidenceStrength = "公開道路写真で強い視覚一致";
-    else if (streetVisualMatches > 0) evidenceStrength = "候補周辺の公開写真と視覚一致";
+    else if (landmarkMatch.points > 0) {
+      evidenceStrength = bestLandmark.name + "のランドマーク認識と位置候補が近接";
+    } else if (streetVisualMatches > 0) evidenceStrength = "候補周辺の公開写真と視覚一致";
     else if (mapNameMatches >= 2) evidenceStrength = "画像内の地名と地図名称が複数一致";
     else if (nearbyCommons.length > 0 && mapNameMatches > 0) evidenceStrength = "公開写真の位置情報と地名が一致";
     else if (mapNameMatches === 1) evidenceStrength = "地名の補助一致のみ — 位置は未確定";
@@ -977,6 +1004,10 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
         ocrMapNameMatches: mapNameMatches,
         geotaggedVisualMatches: nearbyCommons.length,
         regionalVisualMatches,
+        landmarkName: landmarkMatch.points > 0 ? bestLandmark.name : "",
+        landmarkRecognitionPoints: landmarkMatch.points,
+        distanceToRecognizedLandmarkKm: landmarkMatch.distanceKm,
+        landmarkConfidenceLevel: landmarkConfidence,
         baseRankPoints,
         mapNamePoints,
         commonsGpsPoints,
@@ -989,9 +1020,6 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
     };
   });
 
-  // A strong local visual+geometric match has its own geotagged reference-photo
-  // coordinate. Keep it as a separate map candidate instead of incorrectly
-  // presenting the original coarse GeoCLIP seed as the photo's location.
   const strongReferences = Array.isArray(regionalReport?.strongReferenceMatches)
     ? regionalReport.strongReferenceMatches : [];
   const referenceCandidates = [];
@@ -1007,9 +1035,10 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
     if (duplicate) continue;
     const sourceId = String(reference.id || reference.intersectionId || referenceCandidates.length).slice(0, 80);
     const regionName = String(reference.regionName || "日本国内").slice(0, 100);
+    const landmarkMatch = landmarkPointsFor(latitude, longitude);
     referenceCandidates.push({
       id: "karta-reference-" + sourceId,
-      name: "公開道路写真の一致地点",
+      name: "公開道路写真の照合地点",
       municipality: regionName,
       region: regionName + " · KartaView公開写真",
       lat: latitude,
@@ -1024,29 +1053,83 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
         ? Number(reference.distanceMeters) : null,
       referenceCandidateId: String(reference.candidateId),
       geoRank: 0,
-      fusedRank: 0,
       geoClipOriginalRank: null,
       evidence: {
         baseGeoCLIPRank: null,
         ocrMapNameMatches: 0,
         geotaggedVisualMatches: 0,
         regionalVisualMatches: 1,
+        landmarkName: landmarkMatch.points > 0 ? bestLandmark.name : "",
+        landmarkRecognitionPoints: landmarkMatch.points,
+        distanceToRecognizedLandmarkKm: landmarkMatch.distanceKm,
+        landmarkConfidenceLevel: landmarkConfidence,
         baseRankPoints: 0,
         mapNamePoints: 0,
         commonsGpsPoints: 0,
         streetVisualMatches: 0,
         streetViewPoints: 0,
         regionalVisualPoints: 72,
-        combinedEvidencePoints: 72
+        combinedEvidencePoints: 72 + landmarkMatch.points
       },
-      evidenceStrength: "公開道路写真の強い視覚・幾何照合。座標は参照写真のGPS地点で、撮影位置の確定値ではありません。",
-      scoreMeaning: "KartaViewの公開参照画像と視覚・幾何学的一致。GPSは参照写真の地点です。",
+      evidenceStrength: "公開道路写真の強い視覚・幾何照合。GPSは参照写真の地点で、撮影位置と同一とは限りません。",
+      scoreMeaning: "KartaView公開参照画像と視覚・幾何学的一致。GPSは参照写真の地点です。",
       source: "KartaView"
     });
     if (referenceCandidates.length >= 3) break;
   }
-
   ranked.push(...referenceCandidates);
+
+  // When both independent landmark models agree, use the landmark as a
+  // geographic prior. If no GeoCLIP point is nearby, keep the landmark anchor
+  // explicit rather than silently choosing a distant unrelated city.
+  if (canUseLandmark) {
+    const anchor = landmarkPointsFor(bestLandmark.lat, bestLandmark.lon);
+    const hasNearbyGeoCandidate = ranked.some((item) =>
+      !item.referenceGps
+      && haversineKm(item.lat, item.lon, bestLandmark.lat, bestLandmark.lon)
+        <= (landmarkConfidence === "strong" ? 8 : 5));
+    ranked.push({
+      id: "landmark-anchor-" + String(bestLandmark.id),
+      name: bestLandmark.name + "の基準地点",
+      municipality: bestLandmark.region || "",
+      region: bestLandmark.region || "日本国内ランドマーク",
+      lat: Number(bestLandmark.lat),
+      lon: Number(bestLandmark.lon),
+      geoCandidate: true,
+      landmarkAnchor: true,
+      landmarkId: bestLandmark.id,
+      landmarkConfidenceLevel: landmarkConfidence,
+      referenceUrl: bestLandmark.sourceUrl || "",
+      geoRank: 0,
+      geoClipOriginalRank: null,
+      evidence: {
+        baseGeoCLIPRank: null,
+        ocrMapNameMatches: 0,
+        geotaggedVisualMatches: 0,
+        regionalVisualMatches: 0,
+        landmarkName: bestLandmark.name,
+        landmarkRecognitionPoints: anchor.points,
+        distanceToRecognizedLandmarkKm: 0,
+        landmarkConfidenceLevel: landmarkConfidence,
+        baseRankPoints: 0,
+        mapNamePoints: 0,
+        commonsGpsPoints: 0,
+        streetVisualMatches: 0,
+        streetViewPoints: 0,
+        regionalVisualPoints: 0,
+        combinedEvidencePoints: landmarkConfidence === "strong" ? 82 : 48
+      },
+      evidenceStrength: landmarkConfidence === "strong"
+        ? "CLIP・SigLIPの独立一致によるランドマーク基準地点"
+        : "CLIP・SigLIPの中程度一致によるランドマーク基準地点",
+      locationNote: hasNearbyGeoCandidate
+        ? "地図座標はランドマークの基準位置です。撮影位置は周辺のGeoCLIP候補と合わせて確認してください。"
+        : "地図座標はランドマークそのものの基準位置です。画像の撮影者が立っていた位置を示すものではありません。",
+      scoreMeaning: "ランドマーク認識の地理的基準点。撮影者の立ち位置ではありません。",
+      source: "CLIP + SigLIP"
+    });
+  }
+
   ranked.sort((a, b) => b.evidence.combinedEvidencePoints - a.evidence.combinedEvidencePoints
     || (a.evidence.baseGeoCLIPRank ?? Number.MAX_SAFE_INTEGER)
       - (b.evidence.baseGeoCLIPRank ?? Number.MAX_SAFE_INTEGER));
@@ -1054,9 +1137,66 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
     ...candidate,
     geoRank: index + 1,
     fusedRank: index + 1,
-    geoClipOriginalRank: candidate.referenceGps
+    geoClipOriginalRank: candidate.referenceGps || candidate.landmarkAnchor
       ? null : candidate.evidence.baseGeoCLIPRank
   }));
+}
+
+export function selectSingleFinalLocation(candidates, evidence = {}, regionalReport = null, landmarkRecognition = null) {
+  const ranked = fuseLocationEvidence(candidates, evidence, regionalReport, landmarkRecognition);
+  const selected = ranked[0];
+  if (!selected) return null;
+
+  const itemEvidence = selected.evidence || {};
+  const independentSignals = [
+    itemEvidence.ocrMapNameMatches >= 2,
+    itemEvidence.geotaggedVisualMatches > 0,
+    itemEvidence.streetVisualMatches > 0,
+    itemEvidence.regionalVisualMatches > 0,
+    itemEvidence.landmarkRecognitionPoints > 0
+  ].filter(Boolean).length;
+
+  let confidenceLevel = "低";
+  let confidenceLabel = "参考値 — AI類似度中心";
+  if (selected.referenceGps && itemEvidence.regionalVisualMatches > 0) {
+    confidenceLevel = "中";
+    confidenceLabel = "中 — 公開参照写真の視覚・幾何一致";
+  } else if (selected.landmarkAnchor) {
+    confidenceLevel = selected.landmarkConfidenceLevel === "strong" ? "中" : "低";
+    confidenceLabel = confidenceLevel + " — ランドマークの基準位置";
+  } else if (itemEvidence.landmarkRecognitionPoints >= 68 && independentSignals >= 2) {
+    confidenceLevel = "中";
+    confidenceLabel = "中 — ランドマーク認識と周辺情報が一致";
+  } else if (independentSignals >= 2) {
+    confidenceLevel = "中";
+    confidenceLabel = "中 — 複数の独立した補助情報が一致";
+  }
+
+  return {
+    ...selected,
+    isFinalResult: true,
+    finalRank: 1,
+    hiddenAlternativeCount: Math.max(0, ranked.length - 1),
+    confidenceLevel,
+    confidenceLabel,
+    evidenceSummary: {
+      geoClip: Number.isFinite(selected.geoClipOriginalRank)
+        ? "国内候補 #" + selected.geoClipOriginalRank
+        : selected.landmarkAnchor ? "ランドマーク基準位置" : "参照地点",
+      landmark: itemEvidence.landmarkName
+        ? itemEvidence.landmarkName + " · " + itemEvidence.landmarkConfidenceLevel
+        : "強い一致なし",
+      ocr: itemEvidence.ocrMapNameMatches || 0,
+      publicImages: (itemEvidence.geotaggedVisualMatches || 0)
+        + (itemEvidence.streetVisualMatches || 0)
+        + (itemEvidence.regionalVisualMatches || 0),
+      mapRoads: Number(selected.osmEvidence?.roads) || 0,
+      mapBuildings: Number(selected.osmEvidence?.buildings) || 0,
+      terrain: Array.isArray(evidence.terrain)
+        ? evidence.terrain.find((item) => item.candidateId === selected.id) || null : null,
+      independentSignals
+    }
+  };
 }
 
 export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
