@@ -6,7 +6,7 @@ import {
   isJapanCoordinate
 } from "./landmark-engine.js?v=0.21.0";
 
-export const LANDMARK_RECOGNITION_VERSION = "0.21.0";
+export const LANDMARK_RECOGNITION_VERSION = "0.22.0";
 export const LANDMARK_PROMPT_MODES = Object.freeze([
   { id: "photograph", template: "A photograph clearly showing {}." },
   { id: "illustration", template: "An illustration, drawing, or anime background clearly showing {}." }
@@ -437,10 +437,15 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
   const modelResults = {};
   const warnings = [];
   const modelIds = [];
-  const views = typeof options.prepareViews === "function"
+  const preparedViews = typeof options.prepareViews === "function"
     ? await options.prepareViews(canvas)
     : createLandmarkImageViews(canvas);
-  if (!Array.isArray(views) || !views.length) {
+  const requestedViewCount = options.fastMode
+    ? 1
+    : Math.max(1, Math.min(LANDMARK_IMAGE_VIEW_COUNT,
+        Math.floor(Number(options.maxViews) || LANDMARK_IMAGE_VIEW_COUNT)));
+  const views = Array.isArray(preparedViews) ? preparedViews.slice(0, requestedViewCount) : [];
+  if (!views.length) {
     throw new Error("ランドマーク認識用の画像ビューを作成できませんでした。");
   }
 
@@ -463,8 +468,10 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
           classifier(views[viewIndex], promptInventory.labels, {
             hypothesis_template: mode.template
           }),
-          Number.isFinite(options.inferenceTimeoutMs)
-            ? Math.max(10000, Math.min(180000, options.inferenceTimeoutMs)) : 120000,
+          options.fastMode
+            ? Math.max(750, Math.min(3000, Number(options.inferenceTimeoutMs) || 2500))
+            : Number.isFinite(options.inferenceTimeoutMs)
+              ? Math.max(10000, Math.min(180000, options.inferenceTimeoutMs)) : 120000,
           (modelId === "clip" ? "CLIP" : "SigLIP") + "の"
             + (mode.id === "photograph" ? "写真" : "イラスト")
             + "ランドマーク照合がタイムアウトしました。"
@@ -503,7 +510,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
 
   // Run SigLIP only after CLIP's owned pipeline has been released. This keeps
   // the peak landmark-model memory close to the larger of the two models.
-  if (options.skipSiglip !== true) {
+  if (options.fastMode !== true && options.skipSiglip !== true) {
     let classifier = options.siglipClassifier || null;
     const ownsClassifier = !classifier;
     try {
@@ -537,6 +544,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
   report.modelDtype = "q4";
   report.device = "wasm";
   report.viewCount = views.length;
+  report.fastMode = options.fastMode === true;
   report.promptVariantCount = promptInventory.labels.length;
   report.estimatedModelWeightsMB = modelIds.reduce((sum, modelId) =>
     sum + (modelId === "clip" ? 189.4 : 218), 0);
