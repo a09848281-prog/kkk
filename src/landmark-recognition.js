@@ -407,6 +407,139 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
   }
 
   const promptInventory = buildLandmarkPromptInventory(candidates);
+  const modelResults = {};
+  const warnings = [];
+  const modelIds = [];
+  const views = typeof options.prepareViews === "function"
+    ? await options.prepareViews(canvas)
+    : createLandmarkImageViews(canvas);
+  if (!Array.isArray(views) || !views.length) {
+    throw new Error("ランドマーク認識用の画像ビューを作成できませんでした。");
+  }
+
+  const runOneModel = async (modelId, classifier) => {
+    const modeRuns = { photograph: [], illustration: [] };
+    for (const mode of LANDMARK_PROMPT_MODES) {
+      for (let viewIndex = 0; viewIndex < views.length; viewIndex++) {
+        onProgress({
+          status: "landmark-classification",
+          model: modelId,
+          mode: mode.id,
+          view: viewIndex + 1,
+          viewCount: views.length,
+          message: (modelId === "clip" ? "CLIP" : "SigLIP")
+            + " · " + (mode.id === "photograph" ? "写真" : "イラスト")
+            + " · 画像範囲 " + (viewIndex + 1) + " / " + views.length
+            + " · 全" + promptInventory.labels.length + "ラベルを比較中…"
+        });
+        const output = await withRecognitionTimeout(
+          classifier(views[viewIndex], promptInventory.labels, {
+            hypothesis_template: mode.template,
+            top_k: promptInventory.labels.length
+          }),
+          Number.isFinite(options.inferenceTimeoutMs)
+            ? Math.max(10000, Math.min(180000, options.inferenceTimeoutMs)) : 120000,
+          (modelId === "clip" ? "CLIP" : "SigLIP") + "の"
+            + (mode.id === "photograph" ? "写真" : "イラスト")
+            + "ランドマーク照合がタイムアウトしました。"
+        );
+        const rows = normalizeClassifierRows(output);
+        if (!rows.length) {
+          throw new Error(modelId.toUpperCase() + "が画像ビュー " + (viewIndex + 1)
+            + " の候補スコアを返しませんでした。");
+        }
+        modeRuns[mode.id].push(rows);
+      }
+    }
+    return {
+      photograph: getModelStyleRows(candidates, promptInventory, modeRuns, "photograph", views.length),
+      illustration: getModelStyleRows(candidates, promptInventory, modeRuns, "illustration", views.length)
+    };
+  };
+
+  if (options.skipClip !== true) {
+    let classifier = options.classifier || null;
+    const ownsClassifier = !classifier;
+    try {
+      if (!classifier) {
+        onProgress({ status: "landmark-model", message: "第1認識器 CLIP Q4（約190 MB）を準備中…" });
+        classifier = await loadPublicLandmarkClassifier(onProgress);
+      }
+      if (typeof classifier !== "function") throw new TypeError("CLIP分類器が呼び出し可能ではありません。");
+      modelResults.clip = await runOneModel("clip", classifier);
+      modelIds.push("clip");
+    } catch (error) {
+      warnings.push("CLIP: " + (error?.message || String(error)));
+    } finally {
+      if (ownsClassifier) await releasePublicLandmarkClassifier();
+    }
+  }
+
+  // Run SigLIP only after CLIP's owned pipeline has been released. This keeps
+  // the peak landmark-model memory close to the larger of the two models.
+  if (options.skipSiglip !== true) {
+    let classifier = options.siglipClassifier || null;
+    const ownsClassifier = !classifier;
+    try {
+      if (!classifier) {
+        onProgress({ status: "landmark-siglip-model", message: "第2認識器 SigLIP Q4（約218 MB）を準備中…" });
+        classifier = await loadPublicLandmarkSiglipClassifier(onProgress);
+      }
+      if (typeof classifier !== "function") throw new TypeError("SigLIP分類器が呼び出し可能ではありません。");
+      modelResults.siglip = await runOneModel("siglip", classifier);
+      modelIds.push("siglip");
+    } catch (error) {
+      warnings.push("SigLIP: " + (error?.message || String(error)));
+    } finally {
+      if (ownsClassifier) await releasePublicLandmarkSiglipClassifier();
+    }
+  }
+
+  if (!modelIds.length) {
+    return {
+      status: "error",
+      topJapanLandmarks: [],
+      topOutsideOrGeneric: [],
+      warnings: warnings.length ? warnings : ["ランドマーク認識モデルを取得できませんでした。"]
+    };
+  }
+
+  const report = combineLandmarkPromptResults(candidates, [], [], { models: modelResults });
+  report.version = LANDMARK_RECOGNITION_VERSION;
+  report.modelIds = modelIds.map((modelId) => modelId === "clip"
+    ? "Xenova/clip-vit-base-patch32" : "Xenova/siglip-base-patch16-224");
+  report.modelDtype = "q4";
+  report.device = "wasm";
+  report.viewCount = views.length;
+  report.promptVariantCount = promptInventory.labels.length;
+  report.estimatedModelWeightsMB = modelIds.reduce((sum, modelId) =>
+    sum + (modelId === "clip" ? 189.4 : 218), 0);
+  report.warnings = warnings;
+  if (modelIds.length < 2) {
+    report.warnings.push("2モデルの独立比較ができていません。確信度を高く判定しません。");
+  }
+  if (report.bestJapanLandmark?.confidenceLevel === "weak") {
+    report.warnings.push("ランドマークの一致が弱いため、名前だけで撮影場所を決めず、GeoCLIP・道路写真・地図情報との総合照合を優先します。");
+  }
+  onProgress({
+    status: "landmark-complete",
+    message: "CLIP・SigLIPの複数画像範囲・写真/イラスト説明文の総合照合が完了しました。",
+    resultCount: report.topJapanLandmarks.length,
+    modelsUsed: modelIds
+  });
+  return report;
+}, options = {}) {
+  const candidates = buildLandmarkCandidates(landmarks);
+  if (!candidates.length || !candidates.some((item) => item.inJapan)) {
+    return {
+      status: "no-catalog",
+      topJapanLandmarks: [],
+      topOutsideOrGeneric: [],
+      warnings: ["日本国内のランドマーク認識データがありません。"]
+    };
+  }
+
+  const promptInventory = buildLandmarkPromptInventory(candidates);
   const ownsClip = !options.classifier;
   const ownsSiglip = !options.siglipClassifier;
   let clipClassifier = options.classifier || null;
