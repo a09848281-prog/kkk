@@ -360,12 +360,17 @@ export function parseOptionalCoordinate(value, min, max, reference = "") {
   return number;
 }
 
-export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}) {
+export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}, landmarkQueries = []) {
   const phrases = extractOcrSearchPhrases(ocrText, 5);
+  const landmarkTerms = (Array.isArray(landmarkQueries) ? landmarkQueries : [landmarkQueries])
+    .map((value) => String(value || "").normalize("NFKC").trim())
+    .filter((value) => value.length >= 2 && value.length <= 120);
   for (const item of geoCandidates.slice(0, 4)) {
     if (item?.name && !/^(?:座標候補|日本国内候補)/.test(item.name) && !phrases.includes(item.name)) phrases.push(item.name);
   }
-  const queries = [...new Set(phrases)].slice(0, 3);
+  // Named landmarks are searched first so a blank sky/building photo can still
+  // retrieve known public reference photographs even when OCR finds no text.
+  const queries = [...new Set([...landmarkTerms, ...phrases])].slice(0, 3);
   if (!queries.length) return [];
   const pages = new Map();
   const failures = [];
@@ -1279,8 +1284,14 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
   }
 
   try {
-    const found = await searchCommonsImages(result.ocr.text, candidates, onProgress);
-    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 5), onProgress, {
+    const bestLandmark = options.landmarkRecognition?.bestJapanLandmark;
+    const landmarkQueries = bestLandmark ? [
+      bestLandmark.query,
+      bestLandmark.name,
+      ...(bestLandmark.aliases || []).slice(0, 5)
+    ] : [];
+    const found = await searchCommonsImages(result.ocr.text, candidates, onProgress, landmarkQueries);
+    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 8), onProgress, {
       useDino: options.useDinoVpr !== false
     });
   } catch (error) {
