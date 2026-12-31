@@ -790,7 +790,7 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     .slice(0, 8);
   if (!points.length) return [];
   const responses = [];
-  // Avoid five simultaneous public API requests from a mobile browser.
+  // Keep public API requests in small batches for mobile-network stability.
   for (let batchStart = 0; batchStart < points.length; batchStart += 2) {
     const batch = await Promise.all(points.slice(batchStart, batchStart + 2).map(async (candidate, localIndex) => {
     const index = batchStart + localIndex;
@@ -1403,7 +1403,7 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
   if (streetPhotos.length) {
     try {
       result.streetView = await rankKartaViewMatches(
-        canvas, streetPhotos.slice(0, 6), onProgress, { useDino: options.useDinoVpr !== false }
+        canvas, streetPhotos.slice(0, 8), onProgress, { useDino: options.useDinoVpr !== false }
       );
     } catch (error) {
       result.warnings.push("KartaView画像比較: " + (error?.message || String(error)));
