@@ -8,7 +8,7 @@ import {
   buildLandmarkPromptInventory,
   combineLandmarkPromptResults,
   recognizePublicLandmarks
-} from "../src/landmark-recognition.js?v=0.21.0";
+} from "../src/landmark-recognition.js?v=0.22.0";
 
 let checks = 0;
 function test(name, fn) {
@@ -52,7 +52,7 @@ const eiffel = {
 };
 
 test("recognition version requires two models and multiple image views", () => {
-  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.21.0");
+  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.22.0");
   assert.equal(LANDMARK_IMAGE_VIEW_COUNT, 4);
   assert.deepEqual(LANDMARK_PROMPT_MODES.map((mode) => mode.id), ["photograph", "illustration"]);
   assert.ok(LANDMARK_PROMPT_MODES.every((mode) => mode.template.includes("{}")));
