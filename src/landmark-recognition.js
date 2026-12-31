@@ -4,7 +4,7 @@ import {
   loadPublicLandmarkSiglipClassifier,
   releasePublicLandmarkSiglipClassifier,
   isJapanCoordinate
-} from "./landmark-engine.js?v=0.21.0";
+} from "./landmark-engine.js?v=0.23.0";
 
 export const LANDMARK_RECOGNITION_VERSION = "0.22.0";
 export const LANDMARK_PROMPT_MODES = Object.freeze([
