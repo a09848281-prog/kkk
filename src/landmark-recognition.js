@@ -303,6 +303,8 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
       id: best.id,
       name: best.name,
       region: best.region,
+      query: best.query || "",
+      aliases: Array.isArray(best.aliases) ? best.aliases : [],
       lat: best.lat,
       lon: best.lon,
       sourceUrl: best.sourceUrl || "",
