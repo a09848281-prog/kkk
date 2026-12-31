@@ -771,7 +771,9 @@ function renderPublicLandmarkRecognition(report) {
 
   const level = best.confidenceLevel === "strong" ? "強い一致"
     : best.confidenceLevel === "medium" ? "中程度の一致" : "弱い一致";
-  status.textContent = "2モデル・複数視点の照合完了";
+  status.textContent = report.modelsUsed?.length >= 2
+    ? "2モデル・複数視点の照合完了"
+    : "1モデルのみ利用 · 確信度を制限";
   const sentence = document.createElement("p");
   sentence.textContent = best.name + " · " + level
     + " · CLIP/SigLIP " + (best.modelAgreement ? "上位一致" : "順位に差あり")
