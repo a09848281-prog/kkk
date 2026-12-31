@@ -216,14 +216,14 @@ verify(app.includes("metadata.js?v=0.23.0"), "updated metadata parser cache key 
 verify(app.includes("landmark-engine.js?v=0.23.0"), "updated landmark engine cache key is refreshed");
 verify(app.includes("osint-engine.js?v=0.23.0"), "updated OSINT cache key is refreshed");
 verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
-verify(app.includes("deadlineAt = startedAt + 19000"), "interactive prediction has a strict 19-second deadline");
-verify(app.includes("fastMode: true") && app.includes("fastMaxGalleryEntries: 1100"), "primary prediction uses spatially sampled fast GeoCLIP search");
+verify(app.includes("deadlineAt = startedAt + 60000"), "interactive prediction has a strict 60-second deadline");
+verify(app.includes("fastMode: true") && app.includes("fastMaxGalleryEntries: 600"), "primary prediction uses bounded spatially sampled fast GeoCLIP search");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
 verify(ai.includes("const ALLOW_NONCOMMERCIAL_MODELS = false"), "StreetCLIP remains disabled under the commercial-safe model policy");
 verify(html.includes("regionalPanel"), "regional investigation panel is displayed");
 verify(html.includes("regionalStrongMatches"), "strong public intersection image matches have a dedicated panel");
-verify(html.includes("v0.22.0") && !html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.22.0");
+verify(html.includes("v0.23.0") && !html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.23.0");
 verify(app.includes("wasm-engine.js?v=0.23.0"), "WASM module cache key is refreshed");
 verify(app.includes("regional-engine.js?v=0.23.0"), "regional module cache key is refreshed");
 verify(app.includes("landmark-recognition.js?v=0.23.0"), "landmark recognizer cache key is refreshed");
