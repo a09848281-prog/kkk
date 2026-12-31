@@ -1079,6 +1079,51 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
   }
   ranked.push(...referenceCandidates);
 
+  const exif = evidence?.exif || {};
+  const exifLatitude = Number(exif.latitude);
+  const exifLongitude = Number(exif.longitude);
+  const exifGpsValid = exif.gpsPresent === true
+    && Number.isFinite(exifLatitude) && Number.isFinite(exifLongitude)
+    && exifLatitude >= 20 && exifLatitude <= 45.8
+    && exifLongitude >= 122 && exifLongitude <= 154.5;
+  if (exifGpsValid) {
+    ranked.push({
+      id: "photo-exif-gps",
+      name: "写真のEXIF GPS位置",
+      municipality: "",
+      region: "写真ファイルのGPSメタデータ",
+      lat: exifLatitude,
+      lon: exifLongitude,
+      geoCandidate: true,
+      exifGps: true,
+      exifAltitude: Number.isFinite(exif.altitude) ? Number(exif.altitude) : null,
+      geoRank: 0,
+      geoClipOriginalRank: null,
+      evidence: {
+        baseGeoCLIPRank: null,
+        ocrMapNameMatches: 0,
+        geotaggedVisualMatches: 0,
+        regionalVisualMatches: 0,
+        landmarkName: "",
+        landmarkRecognitionPoints: 0,
+        distanceToRecognizedLandmarkKm: null,
+        landmarkConfidenceLevel: "",
+        baseRankPoints: 0,
+        mapNamePoints: 0,
+        commonsGpsPoints: 0,
+        streetVisualMatches: 0,
+        streetViewPoints: 0,
+        regionalVisualPoints: 0,
+        exifGpsPoints: 250,
+        combinedEvidencePoints: 250
+      },
+      evidenceStrength: "写真ファイル内に日本国内のEXIF GPS座標があります。",
+      locationNote: "この座標は元画像のEXIF GPS記録です。編集・転載・再保存で別の場所のGPSが引き継がれている可能性はあります。",
+      scoreMeaning: "元画像ファイルのGPSメタデータ。画像の内容からのAI推定ではありません。",
+      source: "EXIF GPS"
+    });
+  }
+
   // When both independent landmark models agree, use the landmark as a
   // geographic prior. If no GeoCLIP point is nearby, keep the landmark anchor
   // explicit rather than silently choosing a distant unrelated city.
@@ -1158,7 +1203,10 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
 
   let confidenceLevel = "低";
   let confidenceLabel = "参考値 — AI類似度中心";
-  if (selected.referenceGps && itemEvidence.regionalVisualMatches > 0) {
+  if (selected.exifGps === true) {
+    confidenceLevel = "高";
+    confidenceLabel = "高 — 写真ファイルに日本国内のEXIF GPS記録あり";
+  } else if (selected.referenceGps && itemEvidence.regionalVisualMatches > 0) {
     confidenceLevel = "中";
     confidenceLabel = "中 — 公開参照写真の視覚・幾何一致";
   } else if (selected.landmarkAnchor) {
@@ -1182,7 +1230,9 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
     evidenceSummary: {
       geoClip: Number.isFinite(selected.geoClipOriginalRank)
         ? "国内候補 #" + selected.geoClipOriginalRank
-        : selected.landmarkAnchor ? "ランドマーク基準位置" : "参照地点",
+        : selected.landmarkAnchor ? "ランドマーク基準位置"
+          : selected.exifGps ? "写真のEXIF GPS" : "参照地点",
+      exifGpsPresent: selected.exifGps === true,
       landmark: itemEvidence.landmarkName
         ? itemEvidence.landmarkName + " · " + itemEvidence.landmarkConfidenceLevel
         : "強い一致なし",
