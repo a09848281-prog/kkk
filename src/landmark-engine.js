@@ -1691,18 +1691,24 @@ export async function locateImageJapan(imageInput, landmarks = [], onProgress = 
 
   assertPredictionDeadline(deadlineAt, "日本国内GPS候補の読み込み");
   progress(onProgress, "gallery", "日本の都道府県陸地境界と国内GPS候補を読み込んでいます…");
-  const [allCoordinates, landPolygons] = await Promise.all([
+  const galleryAndLandTask = Promise.all([
     loadCoordinateGallery(),
     loadJapanLandGeometry()
   ]);
+  const [allCoordinates, landPolygons] = fastMode && Number.isFinite(deadlineAt)
+    ? await withTimeout(galleryAndLandTask, Math.max(100, deadlineAt - Date.now()),
+        "日本国内のGPS・陸地データ取得が高速解析の時間上限に到達しました。")
+    : await galleryAndLandTask;
   assertPredictionDeadline(deadlineAt, "日本国内GPS候補の抽出");
 
   const limit = Number.isInteger(options.maxGalleryEntries)
     ? Math.max(1, Math.min(allCoordinates.length, options.maxGalleryEntries))
     : allCoordinates.length;
-  const japanCoordinates = await filterJapanGallery(
-    allCoordinates.slice(0, limit), landPolygons, onProgress
-  );
+  const filterTask = filterJapanGallery(allCoordinates.slice(0, limit), landPolygons, onProgress);
+  const japanCoordinates = fastMode && Number.isFinite(deadlineAt)
+    ? await withTimeout(filterTask, Math.max(100, deadlineAt - Date.now()),
+        "日本の陸地候補抽出が高速解析の時間上限に到達しました。")
+    : await filterTask;
 
   if (japanCoordinates.length < 1) {
     throw new Error("GeoCLIP GPSギャラリー内に日本の陸地候補がありません（"
