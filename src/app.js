@@ -394,7 +394,7 @@ async function preloadMapLibraries() {
     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
   ];
   if (!("caches" in window)) return { cached: 0, total: urls.length };
-  const cache = await caches.open("nova-geo-map-v0.21.0");
+  const cache = await caches.open("nova-geo-map-v0.22.0");
   let cached = 0;
   for (const url of urls) {
     try {
@@ -456,7 +456,7 @@ async function prepareOfflineResources() {
     if (addedBytes > maxBytes) {
       throw new Error("このアプリの初回保存量が1 GBの上限を超えました。ブラウザの保存領域を確認してください。");
     }
-    try { localStorage.setItem("nova-geo-preloaded-v0.21.0", "1"); } catch { /* marker is optional */ }
+    try { localStorage.setItem("nova-geo-preloaded-v0.22.0", "1"); } catch { /* marker is optional */ }
     state.preloaded = true;
     state.geoReady = false;
     setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
@@ -1697,7 +1697,7 @@ async function init() {
     startupWarnings.push("補助ランドマークは未取得です。GPSモデル単独で続行できます。");
   }
   try {
-    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.21.0") === "1";
+    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.22.0") === "1";
   } catch { state.preloaded = false; }
   if (state.preloaded && $("preloadStatus")) {
     $("preloadStatus").textContent = "以前の一括準備記録あり。モデルキャッシュが消えている場合は再実行してください。";
