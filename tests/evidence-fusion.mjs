@@ -169,4 +169,54 @@ const invalidExifFinal = selectSingleFinalLocation(
 );
 assert.notEqual(invalidExifFinal.id, "photo-exif-gps",
   "coordinates outside Japan must not override the Japan-only result");
-console.log("Evidence fusion regression tests passed (one final result + landmark/EXIF GPS fusion).");
+
+const commonsMatch = {
+  id: "commons-tokyo-tower-1",
+  title: "Tokyo Tower from public street.jpg",
+  query: "Tokyo Tower Tokyo Japan",
+  pageUrl: "https://commons.wikimedia.org/wiki/File:Tokyo_Tower_from_public_street.jpg",
+  thumbUrl: "https://upload.wikimedia.org/wikipedia/commons/example.jpg",
+  license: "CC BY-SA 4.0",
+  latitude: 35.6586,
+  longitude: 139.7454,
+  visualMatches: 12,
+  visualGeometricConsistency: 0.82,
+  dinoImageSimilarity: 0.88,
+  dinoPatch: { inliers: 14, coverage: 0.38, geometricConsistency: 0.81 }
+};
+const commonsFinal = selectSingleFinalLocation(
+  [farCandidate],
+  { commons: [commonsMatch] },
+  null,
+  strongLandmark
+);
+assert.equal(commonsFinal.referenceSource, "Wikimedia Commons");
+assert.equal(commonsFinal.referenceGps, true);
+assert.equal(commonsFinal.id, "commons-reference-commons-tokyo-tower-1");
+assert.equal(commonsFinal.confidenceLevel, "中");
+assert.match(commonsFinal.locationNote, /Wikimedia Commons公開参照画像/);
+
+const weakCommonsMatch = {
+  ...commonsMatch,
+  id: "commons-weak",
+  visualMatches: 1,
+  visualGeometricConsistency: 0.1,
+  dinoImageSimilarity: 0.91,
+  dinoPatch: { inliers: 2, coverage: 0.04, geometricConsistency: 0.1 }
+};
+assert.equal(fuseLocationEvidence(
+  [farCandidate], { commons: [weakCommonsMatch] }, null, strongLandmark
+).some((item) => item.referenceSource === "Wikimedia Commons"), false,
+"semantic similarity alone must not create a GPS result");
+
+const foreignCommonsMatch = {
+  ...commonsMatch,
+  id: "commons-foreign",
+  latitude: 48.8584,
+  longitude: 2.2945
+};
+assert.equal(fuseLocationEvidence(
+  [farCandidate], { commons: [foreignCommonsMatch] }, null, strongLandmark
+).some((item) => item.referenceSource === "Wikimedia Commons"), false,
+"foreign GPS metadata must not enter the Japan-only result");
+console.log("Evidence fusion regression tests passed (one final result + landmark/EXIF/Commons GPS fusion).");
