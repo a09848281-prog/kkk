@@ -4,10 +4,11 @@ import {
   LANDMARK_PROMPT_MODES,
   LANDMARK_IMAGE_VIEW_COUNT,
   buildLandmarkCandidates,
+  computeSquareCropRect,
   buildLandmarkPromptInventory,
   combineLandmarkPromptResults,
   recognizePublicLandmarks
-} from "../src/landmark-recognition.js?v=0.20.0";
+} from "../src/landmark-recognition.js?v=0.21.0";
 
 let checks = 0;
 function test(name, fn) {
@@ -51,10 +52,21 @@ const eiffel = {
 };
 
 test("recognition version requires two models and multiple image views", () => {
-  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.20.0");
-  assert.equal(LANDMARK_IMAGE_VIEW_COUNT, 3);
+  assert.equal(LANDMARK_RECOGNITION_VERSION, "0.21.0");
+  assert.equal(LANDMARK_IMAGE_VIEW_COUNT, 4);
   assert.deepEqual(LANDMARK_PROMPT_MODES.map((mode) => mode.id), ["photograph", "illustration"]);
   assert.ok(LANDMARK_PROMPT_MODES.every((mode) => mode.template.includes("{}")));
+});
+
+test("landmark crop windows stay square and preserve the source aspect ratio", () => {
+  const landscape = computeSquareCropRect(1600, 900, 0.2, 0.5);
+  const portrait = computeSquareCropRect(900, 1600, 0.5, 0.8);
+  assert.equal(landscape.sw, landscape.sh);
+  assert.equal(portrait.sw, portrait.sh);
+  assert.ok(landscape.sx >= 0 && landscape.sx + landscape.sw <= 1600);
+  assert.ok(portrait.sy >= 0 && portrait.sy + portrait.sh <= 1600);
+  assert.ok(landscape.sx < 450, "left landscape crop must sample the left side");
+  assert.ok(portrait.sy > 450, "lower portrait crop must sample the lower side");
 });
 
 test("Tokyo Tower prompt inventory keeps aliases, query and visual shape details", () => {
@@ -149,7 +161,7 @@ test("CLIP-only fallback never claims two-model agreement", () => {
   assert.notEqual(report.bestJapanLandmark.confidenceLevel, "strong");
 });
 
-testAsync("recognition runs both models across three image views and two prompt modes", async () => {
+testAsync("recognition runs both models across four image views and two prompt modes", async () => {
   const calls = { clip: 0, siglip: 0 };
   const requestedLabelCounts = { clip: [], siglip: [] };
   const classifier = (kind) => async (_image, labels, options) => {
@@ -170,16 +182,16 @@ testAsync("recognition runs both models across three image views and two prompt 
     {
       classifier: classifier("clip"),
       siglipClassifier: classifier("siglip"),
-      prepareViews: () => [{ id: 1 }, { id: 2 }, { id: 3 }]
+      prepareViews: () => [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]
     }
   );
-  assert.equal(calls.clip, 6);
-  assert.equal(calls.siglip, 6);
+  assert.equal(calls.clip, 8);
+  assert.equal(calls.siglip, 8);
   assert.ok(requestedLabelCounts.clip.every((value) => value === report.promptVariantCount));
   assert.ok(requestedLabelCounts.siglip.every((value) => value === report.promptVariantCount));
   assert.equal(report.bestJapanLandmark.id, "tokyo-tower");
   assert.deepEqual(report.modelsUsed, ["clip", "siglip"]);
-  assert.equal(report.viewCount, 3);
+  assert.equal(report.viewCount, 4);
   assert.ok(report.promptVariantCount > report.scoredLabelCount);
   assert.equal(report.bestJapanLandmark.confidenceLevel, "strong");
   assert.equal(report.warnings.length, 0);
