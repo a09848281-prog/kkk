@@ -82,6 +82,8 @@ const strongLandmark = {
     id: "tokyo-tower",
     name: "東京タワー",
     region: "東京都",
+    query: "Tokyo Tower Tokyo Japan",
+    aliases: ["Tokyo Tower", "日本電波塔"],
     lat: 35.6586,
     lon: 139.7454,
     confidenceLevel: "strong",
