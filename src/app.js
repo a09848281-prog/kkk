@@ -782,7 +782,8 @@ function renderPublicLandmarkRecognition(report) {
   summary.append(sentence);
   const note = document.createElement("small");
   note.className = "landmark-recognition-note";
-  note.textContent = "この認識結果は最終位置を単独で決めません。GeoCLIP・OCR・公開道路写真・地図・地形の結果と統合します。";
+  note.textContent = "この認識結果は最終位置を単独で決めません。GeoCLIP・OCR・公開参照写真・地図・地形の結果と統合します。"
+    + (report.warnings?.length ? " モデル注意: " + report.warnings.join(" ") : "");
   resultsNode.append(note);
 }
 
