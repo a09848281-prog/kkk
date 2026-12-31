@@ -203,8 +203,8 @@ verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "C
 verify(read("THIRD_PARTY_NOTICES.md").includes("integrated Q4 `model_q4.onnx` weights 189.4 MB"), "license inventory records the selected Q4 artifact");
 verify(read("docs/BUG_REVIEW.md").includes("| 29 |"), "bug review documents the latest model-budget findings");
 verify(app.includes("investigateJapanRegions"), "application invokes municipal investigation");
-verify(app.includes("results.slice(0, 10)"), "regional stage receives top ten GeoCLIP candidates");
-verify(app.includes("maxSeeds: 3") && app.includes("separationMeters: 5000"), "regional seeds are geographically diversified with a bounded fast-search budget");
+verify(app.includes("results.slice(0, 4)"), "fast evidence stage receives a bounded set of GeoCLIP candidates");
+verify(app.includes("status: \"skipped-fast-mode\""), "area-wide regional searches are skipped by the strict fast-mode path");
 verify(app.includes("searchMunicipalStreetImages"), "application searches reference photos around municipal intersections");
 verify(app.includes("regionalStrongMatches"), "application displays independent high-consistency street image matches");
 verify(app.includes("image-normalizer.js?v=0.22.0"), "updated image normalizer cache key is refreshed");
@@ -212,6 +212,8 @@ verify(app.includes("metadata.js?v=0.22.0"), "updated metadata parser cache key 
 verify(app.includes("landmark-engine.js?v=0.22.0"), "updated landmark engine cache key is refreshed");
 verify(app.includes("osint-engine.js?v=0.22.0"), "updated OSINT cache key is refreshed");
 verify(app.includes("token !== state.selectionToken"), "stale asynchronous image tasks are ignored after photo changes");
+verify(app.includes("deadlineAt = startedAt + 19000"), "interactive prediction has a strict 19-second deadline");
+verify(app.includes("fastMode: true") && app.includes("fastMaxGalleryEntries: 1100"), "primary prediction uses spatially sampled fast GeoCLIP search");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
 verify(app.includes("commercial-safe workflow"), "commercial workflow disables non-commercial StreetCLIP");
