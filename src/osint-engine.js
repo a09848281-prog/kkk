@@ -240,8 +240,9 @@ export function consensusOcrWords(originalWords, contrastWords, minimumConfidenc
   return [...agreed.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 40);
 }
 
-export async function recognizeSceneText(canvas, onProgress = () => {}) {
+export async function recognizeSceneText(canvas, onProgress = () => {}, options = {}) {
   if (!canvas || !canvas.width || !canvas.height) throw new Error("OCR対象の画像がありません。");
+  const fastMode = options.fastMode === true;
   const signal = measureImageTextSignal(canvas);
   if (!signal.usable) {
     onProgress({ status: "ocr-empty", message: "画像に文字を読み取れる輪郭がほとんどないため、誤読防止でOCRを省略しました。" });
@@ -251,50 +252,63 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
     };
   }
 
-  onProgress({ status: "ocr", message: "元画像とコントラスト補正版の2回で文字を検証中…" });
-  const createWorker = await loadTesseract();
+  onProgress({
+    status: "ocr",
+    message: fastMode ? "OCRを1回だけ実行して場所の手掛かりを抽出中…" : "元画像とコントラスト補正版の2回で文字を検証中…"
+  });
+  const loadTimeout = fastMode ? 2200 : 30000;
+  const createWorker = await withTimeout(loadTesseract(), loadTimeout,
+    "OCRライブラリの準備が時間上限に到達しました。");
   let worker;
   try {
+    const workerTimeout = fastMode ? 3200 : 240000;
     worker = await withTimeout(createWorker("eng+jpn", 1, {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.21.0",
+      cachePath: "nova-geo-tesseract-v0.22.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
           status: "ocr-progress",
-          message: "OCR二重確認: " + info.status,
-          progress: Number.isFinite(info.progress) ? info.progress * 50 : null
+          message: fastMode ? "OCR: " + info.status : "OCR二重確認: " + info.status,
+          progress: Number.isFinite(info.progress) ? info.progress * (fastMode ? 100 : 50) : null
         });
       }
-    }), 240000, "日本語・英語OCRモデルの準備が4分でタイムアウトしました。");
+    }), workerTimeout, "日本語・英語OCRモデルの準備が時間上限に到達しました。");
 
     await worker.setParameters?.({
       tessedit_pageseg_mode: "11",
       preserve_interword_spaces: "1"
     });
 
-    const originalResult = await withTimeout(worker.recognize(canvas), 180000,
-      "元画像の文字認識が3分でタイムアウトしました。");
-    const contrastCanvas = createOcrContrastCanvas(canvas);
-    onProgress({ status: "ocr-progress", message: "2回目: コントラスト補正画像で同じ文字か照合中…", progress: 50 });
-    const contrastResult = await withTimeout(worker.recognize(contrastCanvas), 180000,
-      "補正画像の文字認識が3分でタイムアウトしました。");
+    const originalResult = await withTimeout(worker.recognize(canvas),
+      fastMode ? 3000 : 180000,
+      fastMode ? "高速OCRが時間上限に到達しました。" : "元画像の文字認識が3分でタイムアウトしました。");
 
-    // Only accept words independently repeated by both OCR views.
-    const accepted = consensusOcrWords(
-      originalResult?.data?.words || [],
-      contrastResult?.data?.words || [],
-      75
-    );
+    let accepted;
+    let contrastResult = null;
+    if (fastMode) {
+      // One pass is sufficient for clue extraction in the 20-second prediction path.
+      accepted = filterOcrWords(originalResult?.data?.words || [], 75).slice(0, 40);
+    } else {
+      const contrastCanvas = createOcrContrastCanvas(canvas);
+      onProgress({ status: "ocr-progress", message: "2回目: コントラスト補正画像で同じ文字か照合中…", progress: 50 });
+      contrastResult = await withTimeout(worker.recognize(contrastCanvas), 180000,
+        "補正画像の文字認識が3分でタイムアウトしました。");
+      accepted = consensusOcrWords(
+        originalResult?.data?.words || [],
+        contrastResult?.data?.words || [],
+        75
+      );
+    }
     const meanConfidence = accepted.length
       ? accepted.reduce((total, word) => total + word.confidence, 0) / accepted.length
       : null;
     const text = meanConfidence !== null && meanConfidence >= 75
       ? accepted.map((word) => word.text).join(" ").trim()
       : "";
-    const phrases = text ? extractOcrSearchPhrases(text, 5) : [];
+    const phrases = text ? extractOcrSearchPhrases(text, fastMode ? 3 : 5) : [];
 
     return {
       text,
@@ -303,20 +317,28 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
         ? originalResult.data.confidence : null,
       phrases,
       words: accepted,
-      rejectedWordCount: Math.max(0, (originalResult?.data?.words?.length || 0) + (contrastResult?.data?.words?.length || 0) - accepted.length * 2),
+      rejectedWordCount: Math.max(0,
+        (originalResult?.data?.words?.length || 0)
+          + (contrastResult?.data?.words?.length || 0)
+          - accepted.length * (fastMode ? 1 : 2)),
       skipped: false,
-      agreement: accepted.length,
+      fastMode,
+      agreement: fastMode ? 0 : accepted.length,
       signal
     };
   } finally {
     try { await worker?.terminate?.(); } catch { /* worker shutdown is best-effort */ }
   }
 }
-
-async function fetchJson(url, timeoutMs = 25000) {
+async function fetchJson(url, timeoutMs = 25000, options = {}) {
   return fetchJsonWithRetry(url, {
     mode: "cors", headers: { Accept: "application/json" }
-  }, { attempts: 3, timeoutMs, baseDelayMs: 450, maxDelayMs: 2400 });
+  }, {
+    attempts: options.attempts ?? 3,
+    timeoutMs,
+    baseDelayMs: options.baseDelayMs ?? 450,
+    maxDelayMs: options.maxDelayMs ?? 2400
+  });
 }
 
 function metadataValue(metadata, key) {
@@ -360,7 +382,7 @@ export function parseOptionalCoordinate(value, min, max, reference = "") {
   return number;
 }
 
-export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}, landmarkQueries = []) {
+export async function searchCommonsImages(ocrText, geoCandidates = [], onProgress = () => {}, landmarkQueries = [], options = {}) {
   const phrases = extractOcrSearchPhrases(ocrText, 5);
   const landmarkTerms = (Array.isArray(landmarkQueries) ? landmarkQueries : [landmarkQueries])
     .map((value) => String(value || "").normalize("NFKC").trim())
@@ -370,11 +392,11 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
   }
   // Named landmarks are searched first so a blank sky/building photo can still
   // retrieve known public reference photographs even when OCR finds no text.
-  const queries = [...new Set([...landmarkTerms, ...phrases])].slice(0, 5);
+  const queries = [...new Set([...landmarkTerms, ...phrases])].slice(0, options.fastMode ? 2 : 5);
   if (!queries.length) return [];
   const pages = new Map();
   const failures = [];
-  for (const query of queries) {
+  await Promise.all(queries.map(async (query) => {
     onProgress({ status: "commons", message: "Wikimedia Commonsで文字・名所名に一致する公開画像を検索中: " + query });
     const params = new URLSearchParams({
       action: "query",
@@ -382,14 +404,16 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
       generator: "search",
       gsrsearch: query,
       gsrnamespace: "6",
-      gsrlimit: "6",
+      gsrlimit: options.fastMode ? "4" : "6",
       prop: "imageinfo",
       iiprop: "url|extmetadata|metadata",
       iiurlwidth: "640",
       origin: "*"
     });
     try {
-      const data = await fetchJson(COMMONS_API + "?" + params.toString(), 30000);
+      const data = await fetchJson(COMMONS_API + "?" + params.toString(),
+        options.fastMode ? 3500 : 30000,
+        { attempts: options.fastMode ? 1 : 3 });
       for (const page of Object.values(data?.query?.pages || {})) {
         const info = page?.imageinfo?.[0];
         if (!info?.thumburl || !String(info.thumburl).startsWith("https://")) continue;
@@ -415,8 +439,8 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
     } catch (error) {
       failures.push(query + ": " + (error?.message || String(error)));
     }
-  }
-  const results = [...pages.values()].slice(0, 12);
+  }));
+  const results = [...pages.values()].slice(0, options.fastMode ? 4 : 12);
   if (!results.length && failures.length) {
     onProgress({ status: "commons-warning", message: "Commons検索を利用できませんでした: " + failures.join(" / ") });
   }
@@ -661,8 +685,9 @@ export function summarizeOsmFeatures(elements, candidate, ocrText = "") {
   };
 }
 
-export async function inspectCandidateMaps(candidates, ocrText = "", onProgress = () => {}) {
-  const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon)).slice(0, 3);
+export async function inspectCandidateMaps(candidates, ocrText = "", onProgress = () => {}, options = {}) {
+  const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
+    .slice(0, options.fastMode ? 1 : 3);
   if (!points.length) return [];
   const clauses = [];
   for (const point of points) {
@@ -687,7 +712,7 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
         mode: "cors",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
         body: "data=" + encodeURIComponent(query)
-      }, { attempts: 2, timeoutMs: 32000, baseDelayMs: 700, maxDelayMs: 2500 });
+      }, { attempts: options.fastMode ? 1 : 2, timeoutMs: options.fastMode ? 3500 : 32000, baseDelayMs: 700, maxDelayMs: 2500 });
       const elements = Array.isArray(data?.elements) ? data.elements : [];
       return points.map((candidate, index) => ({
         candidateId: candidate.id,
@@ -785,7 +810,7 @@ export function parseKartaViewPhotos(payload, candidate, limit = 8) {
   return results.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, Math.max(1, limit));
 }
 
-export async function searchKartaViewImages(candidates, onProgress = () => {}) {
+export async function searchKartaViewImages(candidates, onProgress = () => {}, options = {}) {
   const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
     .slice(0, 8);
   if (!points.length) return [];
@@ -835,13 +860,15 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   let dinoModel = null, dinoQuery = null;
   const useDino = options.useDino !== false;
 
-  try {
-    geoModels = await loadGeoClipModels();
-    geoQueryVector = await extractGeoClipImageEmbedding(geoModels, queryCanvas);
-  } catch (error) {
-    onProgress({ status: "streetview-warning", message: "GeoCLIP画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+  if (!options.fastMode) {
+    try {
+      geoModels = await loadGeoClipModels();
+      geoQueryVector = await extractGeoClipImageEmbedding(geoModels, queryCanvas);
+    } catch (error) {
+      onProgress({ status: "streetview-warning", message: "GeoCLIP画像埋め込み比較は利用できません: " + (error?.message || String(error)) });
+    }
   }
-  if (useDino) {
+  if (useDino && !options.fastMode) {
     try {
       dinoModel = await loadDinoVprModel((info) => {
         if (info?.message) onProgress({ status: "streetview", message: info.message });
@@ -1391,75 +1418,96 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
 }
 
 export async function analyzeSceneEvidence(canvas, candidates, onProgress = () => {}, options = {}) {
+  const fastMode = options.fastMode === true;
+  const deadlineAt = Number.isFinite(options.deadlineAt) ? options.deadlineAt : Date.now() + 15000;
   const result = {
-    streetViewDinoEnabled: options.useDinoVpr !== false,
+    streetViewDinoEnabled: !fastMode && options.useDinoVpr !== false,
     ocr: { text: "", confidence: null, phrases: [] },
     commons: [],
     osm: [],
     streetView: [],
     terrain: [],
-    warnings: []
+    warnings: [],
+    fastMode
+  };
+  const withinBudget = async (promise, perStageMs, label, fallback) => {
+    const remaining = deadlineAt - Date.now();
+    const timeout = Math.min(perStageMs, remaining);
+    if (timeout <= 100) return fallback;
+    try {
+      return await withTimeout(promise, timeout, label + "が予測時間の上限に達しました。");
+    } catch (error) {
+      result.warnings.push(label + ": " + (error?.message || String(error)));
+      return fallback;
+    }
   };
 
-  const streetSearchTask = searchKartaViewImages(candidates, onProgress).catch((error) => {
-    result.warnings.push("KartaView: " + (error?.message || String(error)));
-    onProgress({ status: "streetview-warning", message: "KartaViewは利用できません: " + (error?.message || String(error)) });
-    return [];
-  });
-  const terrainTask = sampleTerrainProfiles(candidates, onProgress).catch((error) => {
-    result.warnings.push("国土地理院DEM: " + (error?.message || String(error)));
-    onProgress({ status: "terrain-warning", message: "標高データは利用できません: " + (error?.message || String(error)) });
-    return [];
-  });
+  const streetSearchTask = withinBudget(
+    searchKartaViewImages(candidates, onProgress, { fastMode }),
+    fastMode ? 3600 : 30000,
+    "KartaView検索",
+    []
+  );
+  const terrainTask = fastMode
+    ? withinBudget(sampleTerrainProfiles(candidates, onProgress, { fastMode: true }),
+        1800, "標高照合", [])
+    : sampleTerrainProfiles(candidates, onProgress).catch((error) => {
+        result.warnings.push("国土地理院DEM: " + (error?.message || String(error)));
+        onProgress({ status: "terrain-warning", message: "標高データは利用できません: " + (error?.message || String(error)) });
+        return [];
+      });
 
-  try {
-    result.ocr = await recognizeSceneText(canvas, onProgress);
-  } catch (error) {
-    result.warnings.push("OCR: " + (error?.message || String(error)));
-    onProgress({ status: "ocr-warning", message: "OCRは利用できませんでした: " + (error?.message || String(error)) });
-  }
+  result.ocr = await withinBudget(
+    recognizeSceneText(canvas, onProgress, { fastMode }),
+    fastMode ? 7200 : 300000,
+    "OCR",
+    { text: "", confidence: null, phrases: [], words: [], skipped: true, agreement: 0 }
+  );
 
-  try {
-    const bestLandmark = options.landmarkRecognition?.bestJapanLandmark;
-    const rankedLandmarks = Array.isArray(options.landmarkRecognition?.topJapanLandmarks)
-      ? options.landmarkRecognition.topJapanLandmarks.slice(0, 5) : [];
-    const landmarkQueries = [...new Map([
-      ...(bestLandmark ? [bestLandmark] : []),
-      ...rankedLandmarks
-    ].flatMap((item) => [item?.query, item?.name, ...(item?.aliases || []).slice(0, 3)])
-      .map((value) => String(value || "").normalize("NFKC").trim())
-      .filter((value) => value.length >= 2 && value.length <= 120)
-      .map((value) => [value.toLocaleLowerCase(), value])).values()];
-    result.landmarkQueries = landmarkQueries;
-    const found = await searchCommonsImages(result.ocr.text, candidates, onProgress, landmarkQueries);
-    result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 8), onProgress, {
-      useDino: options.useDinoVpr !== false
+  const bestLandmark = options.landmarkRecognition?.bestJapanLandmark;
+  const rankedLandmarks = Array.isArray(options.landmarkRecognition?.topJapanLandmarks)
+    ? options.landmarkRecognition.topJapanLandmarks.slice(0, fastMode ? 2 : 5) : [];
+  const landmarkQueries = [...new Map([
+    ...(bestLandmark ? [bestLandmark] : []),
+    ...rankedLandmarks
+  ].flatMap((item) => [item?.query, item?.name, ...(item?.aliases || []).slice(0, 3)])
+    .map((value) => String(value || "").normalize("NFKC").trim())
+    .filter((value) => value.length >= 2 && value.length <= 120)
+    .map((value) => [value.toLocaleLowerCase(), value])).values()];
+  result.landmarkQueries = landmarkQueries;
+
+  const commonsTask = (async () => {
+    const found = await searchCommonsImages(
+      result.ocr.text, candidates, onProgress, landmarkQueries, { fastMode }
+    );
+    return rankCommonsVisualMatches(canvas, found.slice(0, fastMode ? 2 : 8), onProgress, {
+      useDino: options.useDinoVpr !== false && !fastMode,
+      fastMode
     });
-  } catch (error) {
-    result.warnings.push("画像検索: " + (error?.message || String(error)));
-  }
-
-  try {
-    result.osm = await inspectCandidateMaps(candidates, result.ocr.text, onProgress);
-  } catch (error) {
-    result.warnings.push("地図照合: " + (error?.message || String(error)));
-  }
+  })();
+  const osmTask = inspectCandidateMaps(candidates, result.ocr.text, onProgress, { fastMode });
+  const [commons, osm] = await Promise.all([
+    withinBudget(commonsTask, fastMode ? 4200 : 60000, "公開画像照合", []),
+    withinBudget(osmTask, fastMode ? 4200 : 65000, "道路・建物地図照合", [])
+  ]);
+  result.commons = commons;
+  result.osm = osm;
 
   const streetPhotos = await streetSearchTask;
-  if (streetPhotos.length) {
-    try {
-      result.streetView = await rankKartaViewMatches(
-        canvas, streetPhotos.slice(0, 8), onProgress, { useDino: options.useDinoVpr !== false }
-      );
-    } catch (error) {
-      result.warnings.push("KartaView画像比較: " + (error?.message || String(error)));
-      result.streetView = streetPhotos.map((photo) => ({
-        ...photo, visualMatches: null, visualSimilarity: null,
-        geoclipImageSimilarity: null, dinoImageSimilarity: null, dinoPatch: null,
-        visualError: error?.message || String(error)
-      }));
-    }
+  if (streetPhotos.length && Date.now() < deadlineAt - 250) {
+    result.streetView = await withinBudget(
+      rankKartaViewMatches(canvas, streetPhotos.slice(0, fastMode ? 2 : 8), onProgress, {
+        useDino: options.useDinoVpr !== false && !fastMode,
+        fastMode
+      }),
+      fastMode ? 2200 : 60000,
+      "公開道路写真の視覚照合",
+      []
+    );
   }
   result.terrain = await terrainTask;
+  if (Date.now() >= deadlineAt) {
+    result.warnings.push("20秒以内の応答を優先し、未完了の追加照合は省略しました。");
+  }
   return result;
 }
