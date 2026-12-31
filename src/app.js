@@ -996,7 +996,8 @@ function renderCandidates(results) {
   const kicker = document.createElement("small");
   kicker.textContent = "FINAL LOCATION · 総合判定";
   const confidence = document.createElement("span");
-  confidence.className = "final-confidence " + (item.confidenceLevel === "中" ? "medium" : "low");
+  confidence.className = "final-confidence " + (item.confidenceLevel === "高" ? "high"
+    : item.confidenceLevel === "中" ? "medium" : "low");
   confidence.textContent = item.confidenceLabel || "低 — 未検証の参考候補";
   header.append(kicker, confidence);
 
@@ -1479,7 +1480,7 @@ function updateMap(items) {
       $("mapCandidateTitle").textContent = item.municipality || item.name || "日本国内の推定地点";
       $("mapCandidateDetail").textContent =
         lat.toFixed(6) + ", " + lon.toFixed(6) + " · " + (item.confidenceLabel || "参考候補");
-      const zoom = item.referenceGps || item.landmarkAnchor ? 16 : 13;
+      const zoom = item.exifGps ? 17 : item.referenceGps || item.landmarkAnchor ? 16 : 13;
       state.map.setView([lat, lon], zoom, { animate: false });
     }
   } else {
