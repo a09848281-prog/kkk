@@ -176,7 +176,9 @@ for (const token of [
 ]) verify(landmarkRecognition.includes(token), "landmark recognition includes " + token);
 verify(ai.includes("zero-shot-image-classification"), "AI engine loads the CLIP zero-shot image classification pipeline");
 verify(ai.includes('dtype: "q4"') && ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4"), "AI engine uses the Q4 CPU model and correct weight budget");
-verify(landmarkRecognition.includes("estimatedModelWeightsMB = 189.4"), "recognition report exposes the integrated Q4 model size");
+verify(landmarkRecognition.includes("estimatedModelWeightsMB = modelIds.reduce")
+  && landmarkRecognition.includes("modelId === \"clip\" ? 189.4 : 218"),
+  "recognition report exposes both model weights in the Q4 budget");
 verify(app.includes("recognizePublicLandmarks"), "app runs independent visual landmark recognition");
 verify(app.includes("renderPublicLandmarkRecognition"), "app displays independent landmark results");
 verify(app.includes("__NOVA_GEO_QA_HOOKS__"), "app supports deterministic QA classifier injection");
@@ -190,11 +192,11 @@ verify(landmarks.filter((item) => item.lat >= 20 && item.lat <= 45.8 && item.lon
 verify(ai.includes("PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB"), "CLIP weight budget is explicit in AI module");
 verify(ai.includes('dtype: "q4"'), "CLIP model loader selects CPU-compatible Q4 weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "landmark recognition reports actual Q4 quantization");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "landmark recognition reports the integrated Q4 ONNX weight");
+verify(landmarkRecognition.includes("report.estimatedModelWeightsMB = modelIds.reduce"), "landmark recognition reports the CLIP + SigLIP Q4 weight budget");
 verify(app.includes("predictionToken !== state.selectionToken"), "stale recognition results are ignored after photo changes");
 verify(ai.includes('PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB = 189.4'), "AI module records the integrated Q4 model weight size");
 verify(ai.includes('modelProgress(onProgress, "model_q4.onnx")'), "model progress reports the actual integrated Q4 artifact");
-verify(landmarkRecognition.includes('report.estimatedModelWeightsMB = 189.4'), "CLIP report uses the full image+text weight estimate");
+verify(landmarkRecognition.includes('modelId === "clip" ? 189.4 : 218'), "report includes CLIP and SigLIP model weights");
 verify(landmarkRecognition.includes('report.modelDtype = "q4"'), "CLIP report states the actual quantization");
 verify(workflows.includes("node --check src/landmark-recognition.js"), "CI syntax-checks the landmark recognition module");
 verify(packageJson.scripts?.test?.includes("tests/landmark-recognition.mjs"), "CI runs dedicated landmark recognition regression tests");
