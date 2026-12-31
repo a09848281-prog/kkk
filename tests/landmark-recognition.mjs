@@ -230,4 +230,31 @@ testAsync("failed or empty recognition does not fabricate a landmark", async () 
   assert.equal(empty.bestJapanLandmark, undefined);
 });
 
+testAsync("fast mode evaluates one full-scene view with CLIP only", async () => {
+  let calls = 0;
+  const classifier = async (_image, labels, options) => {
+    calls++;
+    assert.ok(options.hypothesis_template);
+    return labels.map((label) => ({
+      label,
+      score: label.includes("Tokyo Tower") || label.includes("東京タワー") ? 0.82 : 0.01
+    }));
+  };
+  const report = await recognizePublicLandmarks(
+    { width: 1400, height: 900 },
+    [tokyoTower, skytree, eiffel],
+    () => {},
+    {
+      fastMode: true,
+      inferenceTimeoutMs: 1400,
+      classifier,
+      prepareViews: () => [{ id: "full" }, { id: "center" }, { id: "left" }, { id: "right" }]
+    }
+  );
+  assert.equal(calls, 2, "fast mode runs photograph and illustration prompts once each");
+  assert.deepEqual(report.modelsUsed, ["Xenova/clip-vit-base-patch32"]);
+  assert.equal(report.viewCount, 1, "fast mode retains only the full-scene view");
+  assert.equal(report.fastMode, true);
+});
+
 console.log("Landmark recognition regression tests passed:", checks);
