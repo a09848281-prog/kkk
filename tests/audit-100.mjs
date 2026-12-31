@@ -257,8 +257,8 @@ verify(app.includes("trustedReferenceUrl") && app.includes("item.referenceGps"),
 verify(app.includes("usedOsmFallback") && app.includes("cyberjapandata.gsi.go.jp/xyz/seamlessphoto"), "map uses official GSI tiles and automatic OSM fallback");
 verify(app.includes("selectSingleFinalLocation(") && app.includes("final-location-card"), "the UI renders one integrated final location");
 
-verify(recognition.includes("top_k: promptInventory.labels.length"), "every landmark candidate is included in zero-shot ranking");
-verify(recognition.includes("loadPublicLandmarkSiglipClassifier") && recognition.includes("releasePublicLandmarkSiglipClassifier"), "SigLIP is loaded and released as an independent recognizer");
+verify(landmarkRecognition.includes("top_k: promptInventory.labels.length"), "every landmark candidate is included in zero-shot ranking");
+verify(landmarkRecognition.includes("loadPublicLandmarkSiglipClassifier") && landmarkRecognition.includes("releasePublicLandmarkSiglipClassifier"), "SigLIP is loaded and released as an independent recognizer");
 verify(app.includes("landmarkRecognition: state.landmarkRecognition"), "recognized landmark names feed public reference image retrieval");
 verify(osint.includes("Wikimedia Commons公開参照画像") && osint.includes("commonsVisualMatches"), "Commons GPS references require a strong visual/geometric match");
 verify(osint.includes("photo-exif-gps") && osint.includes("exifGpsPoints: 250"), "original Japan EXIF GPS is integrated as highest-priority evidence");
