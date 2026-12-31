@@ -1084,6 +1084,96 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
   }
   ranked.push(...referenceCandidates);
 
+  const normalizedRefText = (value) => String(value || "").normalize("NFKC")
+    .toLocaleLowerCase().replace(/[\\s\\p{P}\\p{S}]+/gu, "");
+  const knownLandmarkTerms = bestLandmark
+    ? [bestLandmark.name, bestLandmark.query, ...(bestLandmark.aliases || [])]
+        .map(normalizedRefText).filter((value) => value.length >= 2)
+    : [];
+  const ocrTerms = extractOcrSearchPhrases(evidence?.ocr?.text || "", 10)
+    .map(normalizedRefText).filter((value) => value.length >= 2);
+  const commonsReferenceCandidates = [];
+  const commonsSeen = new Set();
+  for (const reference of commonsItems) {
+    const latitude = Number(reference.latitude);
+    const longitude = Number(reference.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < 20 || latitude > 45.8 || longitude < 122 || longitude > 154.5) continue;
+
+    const titleText = normalizedRefText(reference.title);
+    const descriptionText = normalizedRefText(reference.description);
+    const queryText = normalizedRefText(reference.query);
+    const searchable = titleText + descriptionText + queryText;
+    const textMatchesLandmark = knownLandmarkTerms.length > 0
+      && knownLandmarkTerms.some((term) => searchable.includes(term));
+    const textMatchesOcr = knownLandmarkTerms.length === 0 && ocrTerms.length > 0
+      && ocrTerms.some((term) => searchable.includes(term));
+    if (!textMatchesLandmark && !textMatchesOcr) continue;
+
+    const orbConsistent = Number(reference.visualMatches) >= 8
+      && Number(reference.visualGeometricConsistency) >= 0.55;
+    const dinoConsistent = Number(reference.dinoImageSimilarity) >= 0.84
+      && Number(reference.dinoPatch?.inliers) >= 12
+      && Number(reference.dinoPatch?.coverage) >= 0.25
+      && Number(reference.dinoPatch?.geometricConsistency) >= 0.5;
+    if (!(orbConsistent || dinoConsistent)) continue;
+
+    const key = String(reference.id || reference.pageUrl || reference.title || "");
+    if (!key || commonsSeen.has(key)) continue;
+    commonsSeen.add(key);
+    if (commonsReferenceCandidates.some((item) =>
+      haversineKm(item.lat, item.lon, latitude, longitude) < 0.08)) continue;
+
+    const landmarkMatch = landmarkPointsFor(latitude, longitude);
+    const sourceId = key.slice(0, 90);
+    commonsReferenceCandidates.push({
+      id: "commons-reference-" + sourceId,
+      name: "公開参照画像の一致地点",
+      municipality: bestLandmark?.region || "",
+      region: "Wikimedia Commons · " + (reference.query || "公開参照画像"),
+      lat: latitude,
+      lon: longitude,
+      geoCandidate: true,
+      referenceGps: true,
+      referenceSource: "Wikimedia Commons",
+      referencePhotoId: sourceId,
+      referencePageUrl: String(reference.pageUrl || ""),
+      referenceImageUrl: String(reference.thumbUrl || ""),
+      referenceThumbUrl: String(reference.thumbUrl || ""),
+      referenceTitle: String(reference.title || ""),
+      referenceLicense: String(reference.license || ""),
+      referenceArtist: String(reference.artist || ""),
+      referenceDistanceMeters: null,
+      geoRank: 0,
+      geoClipOriginalRank: null,
+      evidence: {
+        baseGeoCLIPRank: null,
+        ocrMapNameMatches: textMatchesOcr ? 1 : 0,
+        geotaggedVisualMatches: 1,
+        regionalVisualMatches: 0,
+        commonsVisualMatches: 1,
+        landmarkName: landmarkMatch.points > 0 ? bestLandmark.name : "",
+        landmarkRecognitionPoints: landmarkMatch.points,
+        distanceToRecognizedLandmarkKm: landmarkMatch.distanceKm,
+        landmarkConfidenceLevel: landmarkConfidence,
+        baseRankPoints: 0,
+        mapNamePoints: 0,
+        commonsGpsPoints: 0,
+        streetVisualMatches: 0,
+        streetViewPoints: 0,
+        regionalVisualPoints: 0,
+        commonsReferenceVisualPoints: 74,
+        combinedEvidencePoints: 74 + landmarkMatch.points
+      },
+      evidenceStrength: "Wikimedia Commonsの公開参照画像が画像特徴・幾何整合性で強く一致。GPSは参照画像のメタデータです。",
+      locationNote: "この座標は照合したWikimedia Commons公開参照画像のGPSメタデータです。元画像の撮影位置そのものとは限らず、参照画像のGPS誤記・引き継ぎの可能性もあります。",
+      scoreMeaning: "公開参照画像の局所特徴・幾何一致。座標は参照画像のメタデータです。",
+      source: "Wikimedia Commons"
+    });
+    if (commonsReferenceCandidates.length >= 3) break;
+  }
+  ranked.push(...commonsReferenceCandidates);
+
   const exif = evidence?.exif || {};
   const exifLatitude = Number(exif.latitude);
   const exifLongitude = Number(exif.longitude);
@@ -1211,9 +1301,12 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
   if (selected.exifGps === true) {
     confidenceLevel = "高";
     confidenceLabel = "高 — 写真ファイルに日本国内のEXIF GPS記録あり";
-  } else if (selected.referenceGps && itemEvidence.regionalVisualMatches > 0) {
+  } else if (selected.referenceGps
+    && (itemEvidence.regionalVisualMatches > 0 || itemEvidence.commonsVisualMatches > 0)) {
     confidenceLevel = "中";
-    confidenceLabel = "中 — 公開参照写真の視覚・幾何一致";
+    confidenceLabel = selected.referenceSource === "Wikimedia Commons"
+      ? "中 — Commons公開参照画像の視覚・幾何一致"
+      : "中 — 公開道路写真の視覚・幾何一致";
   } else if (selected.landmarkAnchor) {
     confidenceLevel = selected.landmarkConfidenceLevel === "strong" ? "中" : "低";
     confidenceLabel = confidenceLevel + " — ランドマークの基準位置";
@@ -1244,7 +1337,8 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
       ocr: itemEvidence.ocrMapNameMatches || 0,
       publicImages: (itemEvidence.geotaggedVisualMatches || 0)
         + (itemEvidence.streetVisualMatches || 0)
-        + (itemEvidence.regionalVisualMatches || 0),
+        + (itemEvidence.regionalVisualMatches || 0)
+        + (itemEvidence.commonsVisualMatches || 0),
       mapRoads: Number(selected.osmEvidence?.roads) || 0,
       mapBuildings: Number(selected.osmEvidence?.buildings) || 0,
       terrain: Array.isArray(evidence.terrain)
