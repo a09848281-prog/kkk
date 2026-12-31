@@ -1230,6 +1230,7 @@ async function compareLandmarks() {
       topOutsideOrGeneric: [],
       warnings: ["高速推論では追加CLIPモデルの初期化を行いません。GeoCLIPと公開地理情報を優先します。"]
     };
+    renderPublicLandmarkRecognition(state.landmarkRecognition);
 
 
     const evidence = remaining() > 300
