@@ -1459,12 +1459,15 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
         return [];
       });
 
-  result.ocr = await withinBudget(
-    recognizeSceneText(canvas, onProgress, { fastMode }),
-    fastMode ? 7200 : 300000,
-    "OCR",
-    { text: "", confidence: null, phrases: [], words: [], skipped: true, agreement: 0 }
-  );
+  result.ocr = options.skipOcr
+    ? { text: "", confidence: null, phrases: [], words: [], skipped: true, agreement: 0,
+        signal: null, warning: "OCRモデルが事前準備されていないため省略しました。" }
+    : await withinBudget(
+        recognizeSceneText(canvas, onProgress, { fastMode }),
+        fastMode ? 7200 : 300000,
+        "OCR",
+        { text: "", confidence: null, phrases: [], words: [], skipped: true, agreement: 0 }
+      );
 
   const bestLandmark = options.landmarkRecognition?.bestJapanLandmark;
   const rankedLandmarks = Array.isArray(options.landmarkRecognition?.topJapanLandmarks)
