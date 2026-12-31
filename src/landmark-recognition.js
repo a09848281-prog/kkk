@@ -79,20 +79,24 @@ export function buildLandmarkPromptInventory(candidates) {
   const labelToCandidate = new Map();
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
     const region = candidate.region ? " in " + candidate.region : "";
+    const aliases = Array.isArray(candidate.aliases) && candidate.aliases.length
+      ? " also known as " + candidate.aliases.slice(0, 4).join(", ")
+      : "";
     const variants = candidate.isNegative
       ? [
           candidate.label,
           "a generic example of " + candidate.label,
-          "an ordinary scene featuring " + candidate.label
+          "an ordinary scene featuring " + candidate.label,
+          "a non-famous everyday example of " + candidate.label
         ]
       : [
           candidate.label,
           candidate.query,
-          "the named landmark " + candidate.name + region,
-          "a recognizable view of " + candidate.name + region
+          "the named landmark " + candidate.name + region + aliases,
+          "a recognizable view of " + candidate.name + region + aliases
         ];
-    for (const [index, value] of uniqueStrings(variants).entries()) {
-      const prompt = value + " [variant " + (index + 1) + "]";
+    for (const value of uniqueStrings(variants)) {
+      const prompt = value;
       if (labelToCandidate.has(prompt)) continue;
       labels.push(prompt);
       labelToCandidate.set(prompt, candidate.id);
@@ -129,7 +133,7 @@ function aggregateVariantScores(candidates, rows, labelToCandidate) {
     const value = grouped.get(candidate.id);
     return {
       label: candidate.label,
-      score: Math.min(1, value.score),
+      score: value.matchedVariants ? value.score / value.matchedVariants : 0,
       bestVariantScore: value.bestVariantScore,
       matchedVariants: value.matchedVariants
     };
@@ -312,6 +316,7 @@ export function combineLandmarkPromptResults(candidates, photographRows, illustr
       modelAgreement: best.modelAgreement,
       modelDetails: best.modelDetails,
       viewSupport: best.viewSupport,
+      viewSlots: best.viewSlots,
       viewSupportRatio: best.viewSupportRatio,
       winsOverall,
       overallTopId: overallTop?.id || null,
