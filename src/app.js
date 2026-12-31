@@ -1173,7 +1173,7 @@ async function compareLandmarks() {
     if (!state.analysis) {
       if (remaining() < 700) throw new Error("画像の準備が20秒の時間枠に間に合いませんでした。画像を先に読み込んでから再実行してください。");
       setProgress(3, "① 画像を解析用サイズへ整えています…");
-      state.analysis = await timed(analyzeImageFile(state.imageFile), 1200,
+      state.analysis = await timed(analyzeImageFile(state.imageFile), 2500,
         "画像解析", null);
       if (!state.analysis) throw new Error("画像解析が時間上限に達しました。画像を先に読み込んでください。");
     }
