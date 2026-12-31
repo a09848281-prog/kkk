@@ -40,8 +40,10 @@ export async function sampleTerrainProfiles(candidates, onProgress = () => {}, o
   for (let candidateIndex = 0; candidateIndex < points.length; candidateIndex++) {
     const candidate = points[candidateIndex];
     const samples = [];
-    for (const point of makeTerrainSampleCoordinates(candidate.lat, candidate.lon)) {
-      if (requestCount) await sleep(350);
+    const allSamplePoints = makeTerrainSampleCoordinates(candidate.lat, candidate.lon);
+    const requestedPoints = fastMode ? allSamplePoints.slice(0, 1) : allSamplePoints;
+    for (const point of requestedPoints) {
+      if (requestCount && !fastMode) await sleep(350);
       requestCount++;
       const params = new URLSearchParams({
         lon: point.lon.toFixed(6),
