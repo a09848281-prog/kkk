@@ -90,6 +90,13 @@ function assertPredictionDeadline(deadlineAt, stage = "解析") {
   }
 }
 
+async function awaitPredictionTask(promise, deadlineAt, stage) {
+  if (!Number.isFinite(deadlineAt)) return promise;
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 100) throw createPredictionDeadlineError(stage);
+  return withTimeout(promise, remaining, stage + "が高速解析の時間上限に到達しました。");
+}
+
 /** Deterministically retains points across occupied half-degree geographic cells. */
 export function sampleSpatiallyDistributedCoordinates(points, limit = 2000) {
   if (!Array.isArray(points) || !points.length) return [];
@@ -1462,7 +1469,7 @@ async function readCoordinateEmbeddingBatch(db, coordinates) {
   });
 }
 
-async function writeCoordinateEmbeddingBatch(db, records) {
+async function writeCoordinateEmbeddingBatch(db, records, deadlineAt = Infinity) {
   if (!db || !records.length) return false;
   return new Promise((resolve) => {
     try {
@@ -1479,8 +1486,8 @@ async function writeCoordinateEmbeddingBatch(db, records) {
 }
 
 async function getOrComputeCoordinateEmbeddings(models, coordinates, phase, deadlineAt = Infinity) {
-  const db = await openCoordinateEmbeddingDb();
-  const embeddings = await readCoordinateEmbeddingBatch(db, coordinates);
+  const db = await awaitPredictionTask(openCoordinateEmbeddingDb(), deadlineAt, "IndexedDB接続");
+  const embeddings = await awaitPredictionTask(readCoordinateEmbeddingBatch(db, coordinates), deadlineAt, "座標キャッシュの読み込み");
   const missing = coordinates.filter((point) => !embeddings.has(coordinateEmbeddingKey(point)));
   let computedCount = 0;
   let persistedCount = 0;
@@ -1515,7 +1522,16 @@ async function getOrComputeCoordinateEmbeddings(models, coordinates, phase, dead
       records.push({ key, embedding: vector });
     }
     // Quota/private-mode failures only disable the optimization; scoring remains valid.
-    const persisted = await writeCoordinateEmbeddingBatch(db, records);
+    let persisted = false;
+    if (!Number.isFinite(deadlineAt) || Date.now() < deadlineAt - 150) {
+      try {
+        persisted = await awaitPredictionTask(
+          writeCoordinateEmbeddingBatch(db, records, deadlineAt), deadlineAt, "座標キャッシュの保存"
+        );
+      } catch {
+        // Persistence is an optimization; keep the freshly computed vectors for this result.
+      }
+    }
     computedCount = missing.length;
     persistedCount = persisted ? records.length : 0;
   }
