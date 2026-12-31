@@ -1,10 +1,10 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.21.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.21.0";
-import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.21.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.21.0";
-import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.21.0";
-import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.21.0";
-import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.21.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.22.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.22.0";
+import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.22.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.22.0";
+import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.22.0";
+import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.22.0";
+import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.22.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -1117,54 +1117,84 @@ async function compareLandmarks() {
     return;
   }
 
-  // StreetCLIP is intentionally disabled in the commercial-safe workflow
-  // because its distributed model is CC BY-NC 4.0.
-  const useStreetClip = false;
+  // The interactive prediction path has a strict wall-clock budget. Large
+  // model downloads are bootstrap work and must be completed before prediction.
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + 19000;
+  const remaining = () => Math.max(0, deadlineAt - Date.now());
+  const timed = async (promise, maxMs, label, fallback) => {
+    const waitMs = Math.min(maxMs, remaining());
+    if (waitMs <= 100) return fallback;
+    let timer;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((resolve) => {
+          timer = window.setTimeout(() => resolve(fallback), waitMs);
+        })
+      ]);
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
+  };
+  const unresolved = (reason) => ({
+    id: "unresolved",
+    name: "撮影場所を特定できませんでした",
+    lat: null,
+    lon: null,
+    isFinalResult: true,
+    isFinalAnswer: true,
+    isFinalSingleResult: true,
+    finalRank: 1,
+    unresolved: true,
+    confidenceLevel: "低",
+    confidenceLabel: "低 — 20秒の解析枠内で裏付け不足",
+    evidenceStrength: "誤った場所を表示しないため、時間内に確認できた独立した地理的根拠が不足している場合は座標を確定しません。",
+    locationNote: reason || "初回AIデータ準備が未完了、または外部サービスが時間内に応答しませんでした。AIデータを事前準備して再解析してください。",
+    hiddenAlternativeCount: 0,
+    evidenceSummary: { geoClip: "未確認", exifGpsPresent: false, landmark: "未確認", ocr: 0, publicImages: 0, mapRoads: 0, mapBuildings: 0, independentSignals: 0 }
+  });
+
   state.streetClipUsed = false;
   const predictionToken = state.selectionToken;
   state.predictionRunning = true;
-  setBusy(compareButton, true, "準備しています…");
+  setBusy(compareButton, true, "20秒以内で解析中…");
   setBusy(loadDinoButton, true, "AI処理中…");
-  candidateResults.textContent = useStreetClip
-    ? "StreetCLIP（約298 MB）で47都道府県の地域候補を判定し、その後GeoCLIPでGPS候補を再探索します。"
-    : "GeoCLIP（約190 MB）で日本国内のGPS候補を詳細探索します。";
+  candidateResults.textContent = "高速位置推定を開始しました。初回AIデータのダウンロードは事前準備が必要です。";
   candidateResults.className = "candidate-list empty-state";
   resetSceneEvidence();
-  setMetric("dinoStatus", state.geoReady ? "準備済み・推論中" : "初回モデル読込中");
-  setProgress(1, "日本国内位置推定を開始しています…");
+  setMetric("dinoStatus", state.geoReady ? "準備済み・高速推論中" : "AIモデル確認中");
+  setProgress(1, "20秒以内の高速位置推定を開始しています…");
   fileInput.disabled = true;
   $("clearPhoto").disabled = true;
 
   try {
     await yieldToBrowser();
     if (!state.analysis) {
+      if (remaining() < 700) throw new Error("画像の準備が20秒の時間枠に間に合いませんでした。画像を先に読み込んでから再実行してください。");
       setProgress(3, "① 画像を解析用サイズへ整えています…");
-      await yieldToBrowser();
-      state.analysis = await analyzeImageFile(state.imageFile);
+      state.analysis = await timed(analyzeImageFile(state.imageFile), 1200,
+        "画像解析", null);
+      if (!state.analysis) throw new Error("画像解析が時間上限に達しました。画像を先に読み込んでください。");
     }
 
     setProgress(5, "② EXIF / XMP / IPTCを確認しています…");
-    await yieldToBrowser();
-    await ensureMetadataParsed();
-
-    if (!state.geoReady) {
-      setProgress(7, "③ GeoCLIPの初回モデルを取得・初期化中…",
-        "約190 MB · 初回のみ。次回はブラウザキャッシュを利用します。");
-      await yieldToBrowser();
-    } else {
-      setProgress(8, "③ GeoCLIPモデルは読み込み済みです。推論を開始します…");
-      await yieldToBrowser();
+    const metadataReady = await timed(ensureMetadataParsed(), 900, "メタデータ解析", false);
+    if (metadataReady === false && !state.metadata) {
+      setProgress(6, "メタデータ確認を省略し、画像AI解析を続行します…");
     }
+
+    if (remaining() < 1200) throw new Error("AIモデルがまだ読み込まれていません。初回AIデータ準備を完了してから再実行してください。");
+    setProgress(8, state.geoReady
+      ? "③ GeoCLIPは読み込み済みです。全国を均等サンプリングして推論中…"
+      : "③ GeoCLIPを確認中（事前準備済みデータが必要）…");
 
     const results = await locateImageJapan(state.analysis.canvas, state.landmarks, (info) => {
       if (info.status === "matching" && Number.isFinite(info.progress)) {
-        const percent = 12 + info.progress * 0.62;
-        setProgress(percent, info.message || "日本国内のGPS候補を照合中…");
-      } else if (info.status === "analysis") {
-        setProgress(10, info.message || "画像のAI特徴を抽出中…");
-      } else if (info.status === "gallery") {
-        const progress = Number.isFinite(info.progress) ? info.progress : 0;
-        setProgress(8 + progress * 0.5, info.message || "日本の陸地データを確認中…");
+        setProgress(10 + info.progress * 0.48, info.message || "日本国内を高速照合中…");
+      } else if (info.status === "analysis" || info.status === "gallery" || info.status === "coarse"
+        || info.status === "nationwide-grid" || info.status === "refine" || info.status === "fine-fast") {
+        setProgress(10, info.message || "画像特徴と日本全国の位置候補を照合中…");
       } else if (info.status === "runtime" || info.status === "progress" || info.status === "progress_total"
         || info.status === "download" || info.status === "initiate" || info.status === "ready") {
         handleModelProgress(info);
@@ -1172,190 +1202,151 @@ async function compareLandmarks() {
         setProgress(10, info.message);
       }
     }, {
-      topK: 10, multiCrop: true,
-      multiCropCount: useStreetClip ? 3 : 2,
-      useStreetClip
+      topK: 8,
+      multiCrop: false,
+      fastMode: true,
+      deadlineAt,
+      fastMaxGalleryEntries: 1100,
+      fastMaxNationwideEntries: 900,
+      fastMaxRegionalEntries: 140,
+      fastMaxFineEntries: 60,
+      useStreetClip: false
     });
     if (predictionToken !== state.selectionToken) return;
-    state.streetClipUsed = results.some((item) => item.streetClipEnabled === true);
-
-    if (!results.length) throw new Error("日本国内の候補を作成できませんでした。別の写真で再試行してください。");
-    // Do not expose a competing candidate list. Keep one final answer until all evidence is fused.
-    candidateResults.textContent = "GeoCLIPの全国候補を取得しました。ランドマーク・画像・地図・道路写真を統合して、最終結果を1件に絞っています…";
+    if (!Array.isArray(results) || !results.length) {
+      throw new Error("時間内に位置候補を採点できませんでした。初回AIデータ準備後にもう一度実行してください。");
+    }
+    state.geoReady = true;
+    candidateResults.textContent = "日本全国の粗探索が完了。残り時間内でランドマーク・OCR・公開画像・道路・地形を追加照合しています…";
     candidateResults.className = "candidate-list empty-state";
-    setProgress(78, "④ GeoCLIP候補を取得しました。2種類のランドマークAIで再照合します…",
-      "写真・イラスト2方式のCLIP照合を追加します。モデル重みは初回約190 MBです。");
+    setProgress(65, "④ ランドマーク・OCR・地図・公開画像を短時間で照合中…");
     await yieldToBrowser();
 
-    // The separate CLIP head recognizes named landmarks from the image itself.
-    // It never rewrites GeoCLIP coordinates or claims the landmark anchor is the camera position.
-    try {
+    state.landmarkRecognition = {
+      status: "skipped-fast-mode",
+      topJapanLandmarks: [],
+      topOutsideOrGeneric: [],
+      warnings: []
+    };
+    if (remaining() > 4200) {
       const isLocalQaHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
       const qaClipClassifier = isLocalQaHost
         && typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
         ? window.__NOVA_GEO_QA_HOOKS__.landmarkClassifier : undefined;
-      const qaSiglipClassifier = isLocalQaHost
-        && typeof window.__NOVA_GEO_QA_HOOKS__?.siglipClassifier === "function"
-        ? window.__NOVA_GEO_QA_HOOKS__.siglipClassifier : undefined;
-      const recognition = await recognizePublicLandmarks(
-        state.analysis.canvas,
-        state.landmarks,
-        (info) => {
-          if (info.status === "landmark-model" || info.status === "landmark-clip-runtime"
-            || info.status === "landmark-clip-ready" || info.status === "landmark-classification"
-            || info.status === "landmark-clip-retry" || info.status === "landmark-siglip-model"
-            || info.status === "landmark-siglip-runtime" || info.status === "landmark-siglip-ready"
-            || info.progress !== undefined) {
-            setProgress(79, info.message || "複数モデル・複数範囲でランドマークを比較中…");
-          }
-        },
-        {
-          ...(qaClipClassifier ? { classifier: qaClipClassifier } : {}),
-          ...(qaSiglipClassifier ? { siglipClassifier: qaSiglipClassifier } : {})
-        }
-      );
-      if (predictionToken !== state.selectionToken) return;
-      state.landmarkRecognition = recognition;
-      renderPublicLandmarkRecognition(recognition);
-    } catch (landmarkError) {
-      if (predictionToken !== state.selectionToken) return;
-      state.landmarkRecognition = {
-        status: "error",
-        warnings: ["独立ランドマーク認識を利用できません: " + (landmarkError?.message || String(landmarkError))]
-      };
-      renderPublicLandmarkRecognition(state.landmarkRecognition);
-    }
-    await yieldToBrowser();
-
-    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 8), (info) => {
-      if (info.status === "ocr-progress" && Number.isFinite(info.progress)) {
-        setProgress(80 + info.progress * 0.08, info.message);
-      } else if (info.status === "osm" || info.status === "commons" || info.status === "visual-search"
-        || info.status === "streetview" || info.status === "terrain") {
-        setProgress(88, info.message);
-      } else if (info.message) {
-        setProgress(90, info.message);
+      try {
+        const recognition = await timed(
+          recognizePublicLandmarks(
+            state.analysis.canvas,
+            state.landmarks,
+            (info) => {
+              if (info.message) setProgress(68, info.message);
+            },
+            {
+              fastMode: true,
+              inferenceTimeoutMs: 1400,
+              skipSiglip: true,
+              ...(qaClipClassifier ? { classifier: qaClipClassifier } : {})
+            }
+          ),
+          Math.min(3200, remaining() - 700),
+          "ランドマーク認識",
+          null
+        );
+        if (recognition) state.landmarkRecognition = recognition;
+        else state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、ランドマーク認識は今回省略しました。");
+      } catch (error) {
+        state.landmarkRecognition.warnings.push("高速ランドマーク認識: " + (error?.message || String(error)));
       }
-    }, {
-      useDinoVpr: !state.streetClipUsed,
-      landmarkRecognition: state.landmarkRecognition
-    });
+    } else {
+      state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、ランドマーク認識モデルの追加ロードを省略しました。");
+    }
+    if (predictionToken !== state.selectionToken) return;
+    renderPublicLandmarkRecognition(state.landmarkRecognition);
 
+    const evidence = remaining() > 300
+      ? await timed(
+          analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 4), (info) => {
+            if (info.message) setProgress(72, info.message);
+          }, {
+            fastMode: true,
+            deadlineAt,
+            useDinoVpr: false,
+            landmarkRecognition: state.landmarkRecognition
+          }),
+          remaining(),
+          "補助証拠の照合",
+          { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["20秒の時間枠に達したため追加照合を省略しました。"], fastMode: true }
+        )
+      : { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["20秒の時間枠に達したため追加照合を省略しました。"], fastMode: true };
     if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
-      const firstGeoClipCandidate = results[0];
-      const distanceKm = haversineDistanceKm(
-        state.metadata.gps.latitude, state.metadata.gps.longitude,
-        firstGeoClipCandidate.lat, firstGeoClipCandidate.lon
-      );
+      const first = results[0];
       evidence.exif = {
         gpsPresent: true,
         latitude: state.metadata.gps.latitude,
         longitude: state.metadata.gps.longitude,
         altitude: Number.isFinite(state.metadata.gps.altitude) ? state.metadata.gps.altitude : null,
-        candidateId: firstGeoClipCandidate.id,
-        nearestDistanceKm: distanceKm
+        candidateId: first.id,
+        nearestDistanceKm: haversineDistanceKm(
+          state.metadata.gps.latitude, state.metadata.gps.longitude, first.lat, first.lon
+        )
       };
     } else {
       evidence.exif = { gpsPresent: false };
     }
-
     if (predictionToken !== state.selectionToken) return;
     state.sceneEvidence = evidence;
     renderSceneEvidence(evidence);
 
-    // Search municipal OSM features after the initial independent AI candidates
-    // are available. Errors here must never discard the primary GeoCLIP ranking.
-    let regionalReport = null;
-    try {
-      setProgress(92, "⑥ 市区町村・交差点・道路・公共施設を追加調査中…",
-        "GeoCLIP上位候補から離れた最大3地点を選び、別地域も再検証します。");
-      await yieldToBrowser();
-      regionalReport = await investigateJapanRegions(state.analysis.canvas, results.slice(0, 10), (info) => {
-        if (info.status === "municipality" || info.status === "regional-osm" || info.status === "regional-complete") {
-          setProgress(93, info.message || "市区町村データを照合中…");
-        }
-      }, { maxSeeds: 3, separationMeters: 5000, fallbackRadiusMeters: 1800 });
-      const municipalPhotos = await searchMunicipalStreetImages(
-        state.analysis.canvas,
-        regionalReport,
-        (info) => {
-          if (info.status === "regional-street-search" || info.status === "regional-street-warning"
-            || info.status === "streetview") {
-            setProgress(96, info.message || "交差点付近の公開参照画像を照合中…");
-          }
-        },
-        { maxIntersections: 8, separationMeters: 160, useDino: true }
-      );
-      const combinedStreetPhotos = new Map();
-      for (const photo of [...(evidence.streetView || []), ...municipalPhotos]) {
-        if (photo?.id && !combinedStreetPhotos.has(String(photo.id))) {
-          combinedStreetPhotos.set(String(photo.id), photo);
-        }
-      }
-      regionalReport = attachRegionalStreetEvidence(regionalReport, [...combinedStreetPhotos.values()]);
-      if (predictionToken !== state.selectionToken) return;
-      state.regionalEvidence = regionalReport;
-      renderRegionalInvestigation(regionalReport);
-    } catch (regionalError) {
-      const message = regionalError?.message || String(regionalError);
-      state.regionalEvidence = { status: "error", regions: [], summary: {}, warnings: [message] };
-      regionalReport = state.regionalEvidence;
-      renderRegionalInvestigation(state.regionalEvidence);
-      evidence.warnings ||= [];
-      evidence.warnings.push("市区町村の追加調査: " + message);
-    }
+    // Municipal area-wide Overpass and many serial street-photo searches remain
+    // available in the deep workflow, but are intentionally not on the 20s path.
+    const regionalReport = {
+      status: "skipped-fast-mode",
+      regions: [],
+      summary: { municipalities: 0, roads: 0, buildings: 0, intersections: 0, pois: 0, truncated: false },
+      warnings: ["20秒以内の応答を優先し、市区町村全域のOSM取得と複数交差点の連続検索は省略しました。"]
+    };
+    state.regionalEvidence = regionalReport;
+    renderRegionalInvestigation(regionalReport);
 
-    const municipalityByCandidate = new Map();
-    for (const region of regionalReport?.regions || []) {
-      for (const seed of region.seedCoordinates || []) {
-        municipalityByCandidate.set(String(seed.id), region.displayName || region.municipality || "");
-      }
-    }
-    const namedResults = results.map((item) => ({
-      ...item,
-      municipality: municipalityByCandidate.get(String(item.id)) || ""
-    }));
     const finalLocation = selectSingleFinalLocation(
-      namedResults,
+      results,
       evidence,
       regionalReport,
       state.landmarkRecognition
-    );
-    if (!finalLocation) throw new Error("総合判定で有効な日本国内の位置候補を作成できませんでした。");
+    ) || unresolved("時間内に複数の独立した根拠がそろわなかったため、撮影場所の確定を保留しました。");
     state.finalLocation = finalLocation;
     renderCandidates([finalLocation]);
     updateMap([finalLocation]);
 
+    const elapsedMs = Date.now() - startedAt;
     const evidenceCount = (evidence.ocr?.phrases?.length || 0)
       + (evidence.commons?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0)
       + (evidence.osm?.reduce((sum, item) => sum + (item.textMatches?.length || 0), 0) || 0)
       + (evidence.streetView?.filter((item) => Number.isFinite(item.visualMatches) && item.visualMatches > 0).length || 0);
-    const streetCount = evidence.streetView?.length || 0;
-    const terrainCount = evidence.terrain?.filter((item) => Number.isFinite(item.centerElevation)).length || 0;
-    const streetMatches = evidence.streetView?.filter((item) =>
-      Number.isFinite(item.visualMatches) && item.visualMatches >= 4
-      && Number.isFinite(item.geoclipImageSimilarity) && item.geoclipImageSimilarity >= 0.84
-      && (evidence.streetViewDinoEnabled === false
-        || (Number.isFinite(item.dinoImageSimilarity) && item.dinoImageSimilarity >= 0.78))
-    ).length || 0;
-    const streetMatchMethod = evidence.streetViewDinoEnabled === false
-      ? "ORB＋GeoCLIP" : "ORB＋GeoCLIP＋DINOv2";
-    setProgress(100, "日本国内の位置推定と追加照合が完了しました。",
-      "KartaView公開道路画像 " + streetCount + "件（" + streetMatchMethod + "一致 " + streetMatches
-        + "件） · 追加根拠 " + evidenceCount + "件 · 標高確認 " + terrainCount
-        + "候補 · 候補は推定値です。");
-    state.geoReady = true;
-    setMetric("dinoStatus", "準備完了");
-    toast("日本国内位置推定と公開道路画像・OCR・地図の照合が完了しました。");
+    setMetric("dinoStatus", "高速モード完了");
+    setProgress(100,
+      elapsedMs <= 20000 ? "高速位置推定が " + (elapsedMs / 1000).toFixed(1) + " 秒で完了しました。"
+        : "高速位置推定の応答処理が完了しました。",
+      "全国分散探索 + CLIP（実行できた場合）+ OCR + 地図/公開画像の短時間照合 · 補助証拠 " + evidenceCount
+        + "件 · 20秒優先のため未完了の追加調査は省略しています。");
+    toast(finalLocation.unresolved
+      ? "20秒以内に応答しましたが、誤判定防止のため場所の確定は保留しました。"
+      : "高速位置推定が完了しました。");
     window.setTimeout(clearProgress, 10000);
   } catch (error) {
+    if (predictionToken !== state.selectionToken) return;
     const message = error?.message || String(error);
-    candidateResults.textContent = "位置推定に失敗しました: " + message
-      + "\n通信エラーの場合は、回線を切り替えるか、数分後に再試行してください。";
-    candidateResults.className = "candidate-list empty-state";
-    setProgress(0, "位置推定エラー", message);
-    setMetric("dinoStatus", state.geoReady ? "準備完了" : "初期化失敗");
-    toast("位置推定エラー: " + message);
+    const result = unresolved(
+      /時間上限|20秒|高速解析|タイムアウト|timeout/i.test(message)
+        ? "20秒以内に必要なモデル処理が終わりませんでした。初回AIデータの事前準備を完了し、次回はキャッシュ済みモデルで実行してください。"
+        : "解析を完了できませんでした: " + message
+    );
+    state.finalLocation = result;
+    renderCandidates([result]);
+    updateMap([result]);
+    setProgress(100, "20秒以内の応答を優先して解析を終了しました。", message);
+    setMetric("dinoStatus", state.geoReady ? "モデル準備済み" : "初回AIデータ準備が必要");
+    toast("20秒以内に応答しました。場所は誤判定防止のため未確定です。");
   } finally {
     state.predictionRunning = false;
     fileInput.disabled = false;
@@ -1694,7 +1685,7 @@ async function init() {
   const startupWarnings = [];
   try {
     if ("serviceWorker" in navigator) {
-      await navigator.serviceWorker.register("./service-worker.js?v=0.21.0");
+      await navigator.serviceWorker.register("./service-worker.js?v=0.22.0");
     }
   } catch (error) {
     startupWarnings.push("オフライン用アプリ本体キャッシュは未登録です: " + (error?.message || String(error)));
