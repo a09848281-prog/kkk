@@ -99,7 +99,7 @@ test("two-model reciprocal-rank fusion identifies Tokyo Tower when both models a
     { label: skyLabel, score: nextScore, viewSupport: 1, viewCount: 3 },
     { label: eiffelLabel, score: foreignScore, viewSupport: 0, viewCount: 3 }
   ];
-  const report = combineLandmarkPromptResults([], [], [], {
+  const report = combineLandmarkPromptResults(candidates, [], [], {
     models: {
       clip: { photograph: rows(0.88, 0.13, 0.02), illustration: rows(0.91, 0.11, 0.01) },
       siglip: { photograph: rows(0.82, 0.16, 0.03), illustration: rows(0.86, 0.14, 0.02) }
@@ -121,7 +121,7 @@ test("an overseas or generic class outranking the Japanese landmark blocks a str
     { label: eiffelLabel, score: foreign, viewSupport: 3, viewCount: 3 },
     { label: towerLabel, score: tower, viewSupport: 3, viewCount: 3 }
   ];
-  const report = combineLandmarkPromptResults([], [], [], {
+  const report = combineLandmarkPromptResults(candidates, [], [], {
     models: {
       clip: { photograph: rows(0.31, 0.89), illustration: rows(0.28, 0.87) },
       siglip: { photograph: rows(0.35, 0.91), illustration: rows(0.33, 0.90) }
