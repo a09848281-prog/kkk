@@ -1,4 +1,4 @@
-import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.22.0";
+import { fetchWithRetry, fetchJsonWithRetry, retryOperation } from "./network.js?v=0.23.0";
 
 let geoModelsPromise;
 let transformersModulePromise;
@@ -126,7 +126,7 @@ export function sampleSpatiallyDistributedCoordinates(points, limit = 2000) {
 }
 
 export async function loadLandmarks() {
-  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.22.0", import.meta.url),
+  const items = await fetchJsonWithRetry(new URL("../data/landmarks.json?v=0.23.0", import.meta.url),
     { cache: "force-cache" }, { attempts: 3, timeoutMs: 20000, baseDelayMs: 400, maxDelayMs: 1800 });
   if (!Array.isArray(items)) throw new Error("ランドマークデータの形式が正しくありません。");
   return items.filter((item) => item && typeof item.id === "string"
@@ -160,8 +160,8 @@ async function importTransformers(onProgress) {
     for (const source of TRANSFORMERS_SOURCES) {
       try {
         progress(onProgress, "runtime", "Transformers.js 3.8.1を取得中: " + new URL(source).host);
-        const module = await withTimeout(import(source), 45000,
-          "Transformers.jsの取得が45秒でタイムアウトしました: " + new URL(source).host);
+        const module = await withTimeout(import(source), 12000,
+          "Transformers.jsの取得が12秒でタイムアウトしました: " + new URL(source).host);
         const required = ["AutoModel", "AutoProcessor", "RawImage", "Tensor"];
         const missing = required.filter((key) => !module[key]);
         if (missing.length) throw new Error("必要なAI APIがありません: " + missing.join(", "));
@@ -1076,7 +1076,7 @@ export function isJapanLandCoordinate(latitude, longitude, polygons) {
 async function loadJapanLandGeometry() {
   if (japanLandPromise) return japanLandPromise;
   japanLandPromise = (async () => {
-    const url = new URL("../data/japan-land.json?v=0.22.0", import.meta.url);
+    const url = new URL("../data/japan-land.json?v=0.23.0", import.meta.url);
     const data = await fetchJsonWithRetry(url, { cache: "force-cache" }, {
       attempts: 3, timeoutMs: 30000, baseDelayMs: 400, maxDelayMs: 2500
     });
@@ -2004,10 +2004,10 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
       )
     );
     coordinateCacheStats.nationwideGridEntries = nationwideGrid.length;
-  } finally {
-    await releaseGeoClipModels();
   }
 
+  // Keep GeoCLIP resident after preload. Reusing the live WASM session avoids
+  // paying model initialization cost again when the user starts prediction.
   report("DINOv2", 54, "街並みの局所特徴照合モデルを取得中（約15 MB）…");
   await loadDinoVprModel((info) => onProgress({ ...info, preloadStage: "DINOv2" }));
   await releaseDinoVprModel();
