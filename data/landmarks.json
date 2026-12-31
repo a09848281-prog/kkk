@@ -6,8 +6,14 @@
     "region": "東京都・日本",
     "lat": 35.6586,
     "lon": 139.7454,
-    "visualPrompt": "the Tokyo Tower in Tokyo, a red-orange and white steel lattice broadcasting tower with a broad four-legged tapered base, stacked observation decks and one thin antenna spire",
-    "aliases": []
+    "visualPrompt": "Tokyo Tower in Minato, Tokyo, the iconic tall red-orange and white painted steel lattice broadcasting tower, with a broad four-legged tapered base, a lower observation deck and an upper observation deck, a narrow antenna mast, distinctive crisscross steel trusses and a bright vermilion-and-white structure. Not Tokyo Skytree.",
+    "aliases": [
+      "Tokyo Tower",
+      "Tokyo Tower, Minato, Tokyo",
+      "東京タワー",
+      "日本電波塔",
+      "Tokyo Tower in Japan"
+    ]
   },
   {
     "id": "sensoji",
