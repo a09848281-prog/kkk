@@ -1,5 +1,5 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.21.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.21.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.22.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.22.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
@@ -7,8 +7,8 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.21.0";
-import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.21.0";
+} from "./landmark-engine.js?v=0.22.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.22.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -704,7 +704,7 @@ export async function inspectCandidateMaps(candidates, ocrText = "", onProgress 
   }
   const query = "[out:json][timeout:25];(" + clauses.join("") + ");out center tags 500;";
   const failures = [];
-  for (const endpoint of OVERPASS_ENDPOINTS) {
+  for (const endpoint of (options.fastMode ? OVERPASS_ENDPOINTS.slice(0, 1) : OVERPASS_ENDPOINTS)) {
     try {
       onProgress({ status: "osm", message: "OpenStreetMapで候補周辺の道路・建物・水辺・地形を照合中…" });
       const data = await fetchJsonWithRetry(endpoint, {
@@ -812,7 +812,7 @@ export function parseKartaViewPhotos(payload, candidate, limit = 8) {
 
 export async function searchKartaViewImages(candidates, onProgress = () => {}, options = {}) {
   const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
-    .slice(0, 8);
+    .slice(0, options.fastMode ? 2 : 8);
   if (!points.length) return [];
   const responses = [];
   // Keep public API requests in small batches for mobile-network stability.
@@ -833,8 +833,9 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}, o
       message: "KartaView公開道路画像を候補 #" + (index + 1) + " 周辺で検索中…"
     });
     try {
-      const payload = await fetchJson(KARTAVIEW_PHOTO_API + "?" + params.toString(), 18000);
-      return parseKartaViewPhotos(payload, candidate, 6);
+      const payload = await fetchJson(KARTAVIEW_PHOTO_API + "?" + params.toString(),
+        options.fastMode ? 3000 : 18000, { attempts: options.fastMode ? 1 : 3 });
+      return parseKartaViewPhotos(payload, candidate, options.fastMode ? 3 : 6);
     } catch (error) {
       onProgress({
         status: "streetview-warning",
@@ -880,7 +881,8 @@ export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () 
   }
 
   const ranked = [];
-  for (let index = 0; index < photos.length; index++) {
+  const photoLimit = options.fastMode ? Math.min(2, photos.length) : photos.length;
+  for (let index = 0; index < photoLimit; index++) {
     const photo = photos[index];
     try {
       let comparisonCanvas;
