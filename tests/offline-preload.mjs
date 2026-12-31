@@ -15,7 +15,8 @@ assert.match(app, /preloadMetadataLibrary/);
 assert.match(app, /preloadMapLibraries/);
 assert.match(app, /1024 \* 1024 \* 1024/);
 assert.match(engine, /export async function preloadAllModelsAndData/);
-assert.match(engine, /releaseGeoClipModels/);
+assert.match(engine, /Keep GeoCLIP resident after preload/);
+assert.match(engine, /env.useBrowserCache = true/);
 assert.match(engine, /releaseDinoVprModel/);
 assert.match(engine, /export async function loadPublicLandmarkClassifier/);
 assert.match(engine, /export async function loadPublicLandmarkSiglipClassifier/);
@@ -33,7 +34,7 @@ assert.match(osint, /export function selectSingleFinalLocation/);
 assert.match(app, /selectSingleFinalLocation\(/);
 assert.match(app, /final-location-card/);
 assert.match(worker, /SHELL_ASSETS/);
-assert.match(worker, /nova-geo-map-v0\.22\.0/);
+assert.match(worker, /nova-geo-map-v0\.23\.0/);
 assert.match(html, /id="preloadButton"/);
 assert.match(html, /id="preloadStatus"/);
 

@@ -1,5 +1,5 @@
-const SHELL_CACHE = "nova-geo-shell-v0.22.0";
-const MAP_CACHE = "nova-geo-map-v0.22.0";
+const SHELL_CACHE = "nova-geo-shell-v0.23.0";
+const MAP_CACHE = "nova-geo-map-v0.23.0";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
