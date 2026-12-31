@@ -191,3 +191,6 @@ CI validates JavaScript syntax, unit tests, smoke tests, a 100-point+ static aud
 - Overpass, KartaView/Wikimedia JSON, the GPS gallery, and Japan land geometry use full request-plus-body retries.
 - Leaflet tries jsDelivr first and falls back to unpkg if the first CDN cannot be reached.
 - Retries improve recovery but cannot bypass a persistently blocked provider, DNS failure, browser CORS restriction, or a device running out of memory.
+
+
+Release validation: automated CI checks the v0.22.0 fast prediction path before deployment.
