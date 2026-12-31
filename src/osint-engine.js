@@ -787,7 +787,7 @@ export function parseKartaViewPhotos(payload, candidate, limit = 8) {
 
 export async function searchKartaViewImages(candidates, onProgress = () => {}) {
   const points = (candidates || []).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon))
-    .slice(0, 5);
+    .slice(0, 8);
   if (!points.length) return [];
   const responses = [];
   // Avoid five simultaneous public API requests from a mobile browser.
@@ -825,7 +825,7 @@ export async function searchKartaViewImages(candidates, onProgress = () => {}) {
     const current = merged.get(item.id);
     if (!current || item.distanceMeters < current.distanceMeters) merged.set(item.id, item);
   }
-  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6);
+  return [...merged.values()].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 8);
 }
 
 export async function rankKartaViewMatches(queryCanvas, photos, onProgress = () => {}, options = {}) {

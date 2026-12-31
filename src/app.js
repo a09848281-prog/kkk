@@ -1203,7 +1203,7 @@ async function compareLandmarks() {
     }
     await yieldToBrowser();
 
-    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 5), (info) => {
+    const evidence = await analyzeSceneEvidence(state.analysis.canvas, results.slice(0, 8), (info) => {
       if (info.status === "ocr-progress" && Number.isFinite(info.progress)) {
         setProgress(80 + info.progress * 0.08, info.message);
       } else if (info.status === "osm" || info.status === "commons" || info.status === "visual-search"
@@ -1260,7 +1260,7 @@ async function compareLandmarks() {
             setProgress(96, info.message || "交差点付近の公開参照画像を照合中…");
           }
         },
-        { maxIntersections: 6, separationMeters: 180, useDino: true }
+        { maxIntersections: 8, separationMeters: 160, useDino: true }
       );
       const combinedStreetPhotos = new Map();
       for (const photo of [...(evidence.streetView || []), ...municipalPhotos]) {
