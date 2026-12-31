@@ -1,16 +1,18 @@
-# NOVA GEO INTELLIGENCE v0.21.0
+# NOVA GEO INTELLIGENCE v0.22.0
 
-## v0.21.0 — aspect-safe landmark crops, wider reference search and evidence abstention
-- Landmark crops now use true square source regions instead of stretching a rectangular crop into a square. Four views are evaluated: a letterboxed full scene plus center/left/right crops for landscape images or center/top/bottom crops for portrait images.
-- Commons search now includes up to five independently ranked Japanese landmark hypotheses, not only the single top label, and cross-checks image titles against the full shortlist.
-- A GeoCLIP rank alone no longer produces a named coordinate. When there are fewer than two independent signals and no direct EXIF, strong public-reference, or agreed-landmark evidence, the app returns one explicit unresolved result and leaves the map unpinned.
-- The app continues to show exactly one final result. Hidden alternatives are used only for internal ranking and are not rendered as a candidate list.
-- Oceanir-inspired evidence workflow: separate landmark, OCR, road/reference-image and map signals, then fuse them; do not equate visual similarity with geographic proof. This is an independent implementation, not Oceanir's private model or API.
+## v0.22.0 — 20-second fast prediction and bounded evidence fusion
+
+- The primary prediction button now runs with a 19-second internal deadline, leaving a small margin for UI rendering. The interface returns one final result or one explicit unresolved result rather than leaving the user waiting indefinitely.
+- Fast GeoCLIP inference uses one full-scene image view and geographically distributed samples from the Japanese coordinate gallery and nationwide grid. Small local refinement is retained when time remains.
+- Landmark inference uses one full-scene view and CLIP only in fast mode. SigLIP's second model, DINOv2 reference re-ranking, repeated OCR verification, full-municipality Overpass requests and serial multi-intersection searches are left out of the timed path.
+- OCR, Wikimedia Commons, OpenStreetMap, KartaView and GSI elevation checks run with much smaller request counts and strict per-stage wait limits. Available evidence is fused into one answer.
+- If evidence is insufficient, the app abstains instead of displaying a guessed coordinate. GeoCLIP similarity alone is not presented as proof or as a calibrated probability.
+- The 20-second target applies after AI/model and geographic data have been prepared and cached. The initial download and offline-data preparation can take longer, depending on network speed, browser storage and device performance. A cold first run is not guaranteed to finish in 20 seconds.
+- This is a fast-response mode, not a claim of improved real-photo benchmark accuracy. Accuracy still requires testing against held-out photos with known locations.
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
-
-## v0.21.0 single-result landmark and scene fusion
+## Previous v0.21.0 — single-result landmark and scene fusion
 
 - The result panel now displays **one final location only**. The map also displays one final marker. Intermediate GeoCLIP candidates remain internal to the ranking and are not shown as competing answers.
 - Landmark recognition runs CLIP ViT-B/32 and SigLIP base independently. Each model evaluates a full-scene view, a central crop, and a subject-focused crop using both photograph and illustration prompt modes. Prompt variants include the catalog description, query, aliases and generic/foreign distractors.
