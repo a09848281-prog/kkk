@@ -64,7 +64,7 @@ export async function sampleTerrainProfiles(candidates, onProgress = () => {}, o
       onProgress({
         status: "terrain",
         message: "国土地理院DEM標高を照合中… 候補 " + (candidateIndex + 1)
-          + " / " + points.length + " · " + samples.length + " / 5地点"
+          + " / " + points.length + " · " + samples.length + " / " + requestedPoints.length + "地点"
       });
     }
     const valid = samples.filter((sample) => sample.available);
