@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f8fc">
-  <meta name="description" content="写真・イラストを端末内で解析し、日本全国の位置候補をGeoCLIP・DINOv2・CLIPランドマーク認識・公開地理データで追加検証する研究用Webアプリ。">
+  <meta name="description" content="写真・イラストをGeoCLIP・DINOv2・CLIP・SigLIP・OCR・公開地理情報で総合解析し、最終位置を1件に絞る日本向け研究用Webアプリ。">
   <meta name="referrer" content="origin">
   <title>NOVA GEO INTELLIGENCE</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -103,7 +103,7 @@
       </div>
       <p class="microcopy">商用利用を想定した通常モードでは、非商用限定のStreetCLIPモデルを使用しません。高精度化はGeoCLIP・DINOv2・公開地理データ・参照画像の独立照合で行います。</p>
       <div class="setup-card">
-        <div><b>最初に一括ダウンロード（推奨）</b><small>GeoCLIP・DINOv2・ランドマークCLIP・日本全国データ・日本語/英語OCRを端末へ保存します。モデル重みは概算約400 MB、保存上限の目安は1 GBです。</small></div>
+        <div><b>最初に一括ダウンロード（推奨）</b><small>GeoCLIP・DINOv2・CLIP・SigLIP・全国座標特徴・日本語/英語OCRを端末へ保存します。モデル重みは概算約612 MB、追加保存の目安は1 GBです。</small></div>
         <button class="button secondary" id="preloadButton" type="button">初回データをまとめてダウンロード</button>
         <small id="preloadStatus" class="setup-status">未準備 · 初回だけ通信します。モデル取得後は端末内キャッシュを優先します。</small>
       </div>
@@ -112,20 +112,20 @@
         <button class="button primary" id="compareButton" type="button" disabled>日本国内で位置を推定</button>
       </div>
       <div class="progress-wrap hidden" id="progressWrap" role="status" aria-live="polite"><div class="progress-track"><div id="progressBar"></div></div><small id="progressText">準備中…</small><small id="progressBytes" class="progress-bytes"></small></div>
-      <div id="candidateResults" class="candidate-list empty-state">写真を選択し、GeoCLIPモデルを読み込むと日本国内の位置推定を開始できます。</div>
-      <p class="disclaimer">GeoCLIPの順位・CLIPの一致スコアは確率や測位精度ではありません。公開道路写真などの独立した照合根拠がない候補は「未検証」です。市区町村の逆ジオコードが取れない場合、座標だけを表示します。300 mの探索間隔も精度を意味しません。</p>
+      <div id="candidateResults" class="candidate-list empty-state">写真を解析し、ランドマーク・画像特徴・地名・公開道路写真・地図情報を統合した最終結果を1件だけ表示します。</div>
+      <p class="disclaimer">表示する結果は、利用可能なAIと公開データを統合した1件の推定値です。AIスコアは正解確率やGPS精度ではありません。証拠が一致しない場合は確信度を下げ、ランドマークの基準座標と撮影者の立ち位置も区別します。</p>
     </section>
 
     <section class="panel landmark-recognition-panel" id="landmarkRecognitionPanel">
       <div class="panel-heading">
-        <div><span class="step">03+</span><h2>ランドマーク独立認識（イラスト対応）</h2></div>
+        <div><span class="step">03+</span><h2>ランドマーク認識（総合判定の一部）</h2></div>
         <span class="pill" id="landmarkRecognitionStatus">位置推定後に実行</span>
       </div>
-      <p class="evidence-intro">GeoCLIPのGPS順位とは別に、CLIP画像・文章モデルで画像そのものを東京タワー、スカイツリー、各地のテレビ塔、城・寺社などの説明文と比較します。「写真」と「イラスト／描画」の2通りで判定し、画風の違いによる取りこぼしを減らします。</p>
-      <div class="model-size"><strong>追加モデル重み：約189.4 MB（初回のみ）</strong><small>CLIP ViT-B/32 Q4の統合ONNXモデル。GeoCLIP・DINOv2と合わせたモデル重みの概算は約397 MBです。端末内WASM CPUで推論し、画像そのものを外部へ送信しません。設定・トークナイザー等の追加ファイルと実行時メモリは別途必要です。</small></div>
-      <div id="landmarkRecognitionSummary" class="landmark-recognition-summary">位置推定後に独立したランドマーク認識を実行します。</div>
+      <p class="evidence-intro">CLIPとSigLIPの2種類を使い、全景・中央拡大・主対象範囲の3視点を「写真」と「イラスト／描画」の説明文で照合します。ランドマーク名だけで結論を決めず、GeoCLIP・OCR・公開道路写真・地図情報と統合します。</p>
+      <div class="model-size"><strong>CLIP 約189 MB ＋ SigLIP 約218 MB（初回のみ）</strong><small>ランドマーク認識器は2モデル合計約407 MB。GeoCLIP・DINOv2を含むモデル重み合計は概算約612 MBです。Q4 / WASM CPUで端末内推論します。データ・ランタイム・実行時メモリは別途必要です。</small></div>
+      <div id="landmarkRecognitionSummary" class="landmark-recognition-summary">位置推定後にCLIP・SigLIPを複数視点で実行します。</div>
       <div id="landmarkRecognitionResults" class="landmark-recognition-results"></div>
-      <p class="disclaimer">CLIPスコアは候補ラベル間の相対的な意味一致であり、成功確率・GPS精度ではありません。表示する座標はランドマーク自体の基準位置で、撮影者の位置を示すものではありません。似た塔や城があるため、地図・候補画像を必ず確認してください。</p>
+      <p class="disclaimer">CLIP・SigLIPの順位一致は確率ではありません。モデル同士の不一致や一般物体クラスの優勢を検出した場合は確信度を下げます。ランドマークの基準位置と写真の撮影地点は異なる場合があります。</p>
     </section>
 
     <section class="panel scene-evidence-panel" id="sceneEvidencePanel">
@@ -189,14 +189,14 @@
 
     <section class="panel map-panel">
       <div class="panel-heading">
-        <div><span class="step">06</span><h2>日本国内の位置候補マップ</h2></div>
-        <span class="subtle">番号は候補一覧と同じ</span>
+        <div><span class="step">06</span><h2>最終推定地点マップ</h2></div>
+        <span class="subtle">地図上のマーカーは1つだけ</span>
       </div>
       <p id="mapStatus" class="map-status" role="status" aria-live="polite">地図タイルを読み込んでいます…</p>
       <div id="map" role="application" aria-label="日本国内の推定候補地図"></div>
-      <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">TOP GEOCLIP PREDICTION</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
-      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>AI照合の候補順位</span><span>地図右上のレイヤー切替で国土地理院の航空写真も表示できます。地図・航空写真は候補の手動確認用で、実際の撮影地点を保証するものではありません。</span></div>
-      <p class="microcopy">地図の番号は候補一覧と連動します。初期表示では候補全体が見える縮尺に調整し、候補を選ぶとその地点へ拡大します。地図タイルはオンライン取得です。</p>
+      <div id="mapSummary" class="map-summary hidden"><span class="map-summary-kicker">FINAL LOCATION ESTIMATE</span><b id="mapCandidateTitle">—</b><span id="mapCandidateDetail">—</span></div>
+      <div class="map-legend"><span><i class="legend-dot candidate-dot"></i>総合判定の最終推定地点</span><span>地図右上のレイヤー切替で国土地理院の航空写真も表示できます。地図・航空写真は確認用で、撮影者の立ち位置を保証するものではありません。</span></div>
+      <p class="microcopy">位置推定の最終結果だけを表示します。地図タイルはオンライン取得です。</p>
     </section>
 
     <footer class="footer">
