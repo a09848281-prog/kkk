@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.20.0";
-import { fuseLocationEvidence, selectSingleFinalLocation } from "../src/osint-engine.js?v=0.20.0";
+import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.21.0";
+import { fuseLocationEvidence, selectSingleFinalLocation } from "../src/osint-engine.js?v=0.21.0";
 
 const report = {
   regions: [{
@@ -147,8 +147,15 @@ const weakLandmark = {
   }
 };
 const weakFinal = selectSingleFinalLocation([farCandidate, nearTowerCandidate], {}, null, weakLandmark);
-assert.equal(weakFinal.landmarkAnchor, undefined,
-  "weak or disagreeing landmark models must not fabricate a landmark location");
+assert.equal(weakFinal.unresolved, true,
+  "weak or disagreeing landmark models plus a GeoCLIP-only ranking must not fabricate a location");
+assert.equal(weakFinal.lat, null);
+assert.equal(weakFinal.lon, null);
+assert.equal(weakFinal.finalRank, 1);
+const geoOnlyFinal = selectSingleFinalLocation([farCandidate, nearTowerCandidate], {});
+assert.equal(geoOnlyFinal.unresolved, true,
+  "a GeoCLIP-only top rank must be withheld instead of displayed as a location");
+assert.equal(geoOnlyFinal.id, "unresolved");
 
 
 const exifFinal = selectSingleFinalLocation(
