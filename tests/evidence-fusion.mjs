@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.19.0";
-import { fuseLocationEvidence } from "../src/osint-engine.js?v=0.19.0";
+import { attachRegionalStreetEvidence } from "../src/regional-engine.js?v=0.20.0";
+import { fuseLocationEvidence, selectSingleFinalLocation } from "../src/osint-engine.js?v=0.20.0";
 
 const report = {
   regions: [{
@@ -75,4 +75,76 @@ assert.equal(fuseLocationEvidence(candidates, {}, invalidGpsReport)
   .some((item) => item.referenceGps), false,
   "invalid or out-of-Japan coordinates must be discarded");
 
-console.log("Evidence fusion regression tests passed (GPS photo candidates + candidate association + unverified labeling).");
+
+const strongLandmark = {
+  bestJapanLandmark: {
+    id: "tokyo-tower",
+    name: "東京タワー",
+    region: "東京都",
+    lat: 35.6586,
+    lon: 139.7454,
+    confidenceLevel: "strong",
+    winsOverall: true,
+    modelAgreement: true,
+    crossPromptAgreement: true,
+    viewSupportRatio: 1,
+    sourceUrl: "https://www.tokyotower.co.jp/"
+  }
+};
+const nearTowerCandidate = {
+  id: "geo-tower-near",
+  name: "日本国内候補",
+  municipality: "東京都港区",
+  lat: 35.6592,
+  lon: 139.7460,
+  geoRank: 8
+};
+const farCandidate = {
+  id: "geo-far",
+  name: "日本国内候補",
+  lat: 35.7000,
+  lon: 139.9000,
+  geoRank: 1
+};
+const landmarkFused = fuseLocationEvidence(
+  [farCandidate, nearTowerCandidate],
+  {},
+  null,
+  strongLandmark
+);
+assert.equal(landmarkFused[0].id, "geo-tower-near",
+  "a strong dual-model landmark match should reinforce nearby GeoCLIP coordinates");
+assert.ok(landmarkFused[0].evidence.landmarkRecognitionPoints > 0);
+assert.equal(landmarkFused.find((item) => item.id === "geo-far").evidence.landmarkRecognitionPoints, 0);
+
+const finalResult = selectSingleFinalLocation(
+  [farCandidate, nearTowerCandidate],
+  {},
+  null,
+  strongLandmark
+);
+assert.equal(finalResult.isFinalResult, true);
+assert.equal(finalResult.finalRank, 1);
+assert.equal(finalResult.id, "geo-tower-near");
+assert.equal(finalResult.landmarkAnchor, undefined);
+assert.equal(finalResult.confidenceLevel, "中");
+assert.equal(finalResult.evidenceSummary.landmark.startsWith("東京タワー"), true);
+assert.equal(Array.isArray(finalResult), false,
+  "the integrated result must be one object, not a candidate array");
+
+const weakLandmark = {
+  bestJapanLandmark: {
+    id: "tokyo-tower",
+    name: "東京タワー",
+    lat: 35.6586,
+    lon: 139.7454,
+    confidenceLevel: "weak",
+    winsOverall: false,
+    modelAgreement: false
+  }
+};
+const weakFinal = selectSingleFinalLocation([farCandidate, nearTowerCandidate], {}, null, weakLandmark);
+assert.equal(weakFinal.landmarkAnchor, undefined,
+  "weak or disagreeing landmark models must not fabricate a landmark location");
+
+console.log("Evidence fusion regression tests passed (one final result + landmark fusion + GPS photo candidates).");
