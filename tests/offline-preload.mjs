@@ -33,7 +33,7 @@ assert.match(osint, /export function selectSingleFinalLocation/);
 assert.match(app, /selectSingleFinalLocation\(/);
 assert.match(app, /final-location-card/);
 assert.match(worker, /SHELL_ASSETS/);
-assert.match(worker, /nova-geo-map-v0\.20\.0/);
+assert.match(worker, /nova-geo-map-v0\.21\.0/);
 assert.match(html, /id="preloadButton"/);
 assert.match(html, /id="preloadStatus"/);
 
