@@ -147,4 +147,26 @@ const weakFinal = selectSingleFinalLocation([farCandidate, nearTowerCandidate], 
 assert.equal(weakFinal.landmarkAnchor, undefined,
   "weak or disagreeing landmark models must not fabricate a landmark location");
 
-console.log("Evidence fusion regression tests passed (one final result + landmark fusion + GPS photo candidates).");
+
+const exifFinal = selectSingleFinalLocation(
+  [farCandidate, nearTowerCandidate],
+  { exif: { gpsPresent: true, latitude: 35.6586, longitude: 139.7454, altitude: 14.2 } },
+  null,
+  strongLandmark
+);
+assert.equal(exifFinal.id, "photo-exif-gps");
+assert.equal(exifFinal.exifGps, true);
+assert.equal(exifFinal.confidenceLevel, "高");
+assert.equal(exifFinal.confidenceLabel, "高 — 写真ファイルに日本国内のEXIF GPS記録あり");
+assert.equal(exifFinal.evidenceSummary.exifGpsPresent, true);
+assert.match(exifFinal.locationNote, /編集・転載/);
+
+const invalidExifFinal = selectSingleFinalLocation(
+  [farCandidate, nearTowerCandidate],
+  { exif: { gpsPresent: true, latitude: 0, longitude: 0 } },
+  null,
+  weakLandmark
+);
+assert.notEqual(invalidExifFinal.id, "photo-exif-gps",
+  "coordinates outside Japan must not override the Japan-only result");
+console.log("Evidence fusion regression tests passed (one final result + landmark/EXIF GPS fusion).");
