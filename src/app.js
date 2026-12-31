@@ -1211,7 +1211,10 @@ async function compareLandmarks() {
       } else if (info.message) {
         setProgress(90, info.message);
       }
-    }, { useDinoVpr: !state.streetClipUsed });
+    }, {
+      useDinoVpr: !state.streetClipUsed,
+      landmarkRecognition: state.landmarkRecognition
+    });
 
     if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
       const firstGeoClipCandidate = results[0];
