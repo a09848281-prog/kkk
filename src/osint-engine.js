@@ -1,5 +1,5 @@
-import { makeFastBriefFallback } from "./wasm-engine.js?v=0.20.0";
-import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.20.0";
+import { makeFastBriefFallback } from "./wasm-engine.js?v=0.21.0";
+import { fetchJsonWithRetry, fetchBlobWithRetry } from "./network.js?v=0.21.0";
 import {
   loadGeoClipModels,
   extractGeoClipImageEmbedding,
@@ -7,8 +7,8 @@ import {
   extractDinoVprAnalysis,
   matchDinoPatchFeatures,
   cosineSimilarity
-} from "./landmark-engine.js?v=0.20.0";
-import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.20.0";
+} from "./landmark-engine.js?v=0.21.0";
+import { sampleTerrainProfiles } from "./terrain-engine.js?v=0.21.0";
 
 const TESSERACT_URLS = [
   "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
@@ -64,7 +64,7 @@ export async function preloadSceneRecognitionResources(onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.20.0",
+      cachePath: "nova-geo-tesseract-v0.21.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
@@ -259,7 +259,7 @@ export async function recognizeSceneText(canvas, onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.20.0",
+      cachePath: "nova-geo-tesseract-v0.21.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
@@ -370,7 +370,7 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
   }
   // Named landmarks are searched first so a blank sky/building photo can still
   // retrieve known public reference photographs even when OCR finds no text.
-  const queries = [...new Set([...landmarkTerms, ...phrases])].slice(0, 3);
+  const queries = [...new Set([...landmarkTerms, ...phrases])].slice(0, 5);
   if (!queries.length) return [];
   const pages = new Map();
   const failures = [];
@@ -382,7 +382,7 @@ export async function searchCommonsImages(ocrText, geoCandidates = [], onProgres
       generator: "search",
       gsrsearch: query,
       gsrnamespace: "6",
-      gsrlimit: "8",
+      gsrlimit: "6",
       prop: "imageinfo",
       iiprop: "url|extmetadata|metadata",
       iiurlwidth: "640",
@@ -1086,10 +1086,13 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
 
   const normalizedRefText = (value) => String(value || "").normalize("NFKC")
     .toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
-  const knownLandmarkTerms = bestLandmark
-    ? [bestLandmark.name, bestLandmark.query, ...(bestLandmark.aliases || [])]
-        .map(normalizedRefText).filter((value) => value.length >= 2)
-    : [];
+  const knownLandmarkTerms = [
+    ...(bestLandmark ? [bestLandmark.name, bestLandmark.query, ...(bestLandmark.aliases || [])] : []),
+    ...(Array.isArray(landmarkRecognition?.topJapanLandmarks)
+      ? landmarkRecognition.topJapanLandmarks.slice(0, 5).flatMap((item) =>
+          [item?.name, item?.query, ...(item?.aliases || [])]) : []),
+    ...(Array.isArray(evidence?.landmarkQueries) ? evidence.landmarkQueries : [])
+  ].map(normalizedRefText).filter((value) => value.length >= 2);
   const ocrTerms = extractOcrSearchPhrases(evidence?.ocr?.text || "", 10)
     .map(normalizedRefText).filter((value) => value.length >= 2);
   const commonsReferenceCandidates = [];
@@ -1106,7 +1109,7 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
     const searchable = titleText + descriptionText + queryText;
     const textMatchesLandmark = knownLandmarkTerms.length > 0
       && knownLandmarkTerms.some((term) => searchable.includes(term));
-    const textMatchesOcr = knownLandmarkTerms.length === 0 && ocrTerms.length > 0
+    const textMatchesOcr = ocrTerms.length > 0
       && ocrTerms.some((term) => searchable.includes(term));
     if (!textMatchesLandmark && !textMatchesOcr) continue;
 
@@ -1297,6 +1300,44 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
     itemEvidence.landmarkRecognitionPoints > 0
   ].filter(Boolean).length;
 
+  const hasDirectEvidence = selected.exifGps === true
+    || (selected.referenceGps === true
+      && (itemEvidence.regionalVisualMatches > 0 || itemEvidence.commonsVisualMatches > 0))
+    || selected.landmarkAnchor === true;
+  if (!hasDirectEvidence && independentSignals < 2) {
+    return {
+      id: "unresolved",
+      name: "撮影場所を特定できませんでした",
+      lat: null,
+      lon: null,
+      isFinalResult: true,
+      isFinalAnswer: true,
+      isFinalSingleResult: true,
+      finalRank: 1,
+      unresolved: true,
+      confidenceLevel: "低",
+      confidenceLabel: "低 — 地理的な裏付けが不足",
+      evidenceStrength: "GeoCLIPの類似度順位だけでは場所を決めません。ランドマーク・地名・公開参照画像など、独立した根拠が不足しています。",
+      locationNote: "誤った場所を表示しないため、座標の確定を保留しました。屋外の広い範囲や建物・道路などの特徴がはっきり写った画像で再解析してください。",
+      hiddenAlternativeCount: Math.max(0, ranked.length - 1),
+      evidenceSummary: {
+        geoClip: "候補順位のみ・未確認",
+        exifGpsPresent: false,
+        landmark: itemEvidence.landmarkName || "強い一致なし",
+        ocr: itemEvidence.ocrMapNameMatches || 0,
+        publicImages: (itemEvidence.geotaggedVisualMatches || 0)
+          + (itemEvidence.streetVisualMatches || 0)
+          + (itemEvidence.regionalVisualMatches || 0)
+          + (itemEvidence.commonsVisualMatches || 0),
+        mapRoads: Number(selected.osmEvidence?.roads) || 0,
+        mapBuildings: Number(selected.osmEvidence?.buildings) || 0,
+        terrain: Array.isArray(evidence.terrain)
+          ? evidence.terrain.find((item) => item.candidateId === selected.id) || null : null,
+        independentSignals
+      }
+    };
+  }
+
   let confidenceLevel = "低";
   let confidenceLabel = "参考値 — AI類似度中心";
   if (selected.exifGps === true) {
@@ -1380,11 +1421,16 @@ export async function analyzeSceneEvidence(canvas, candidates, onProgress = () =
 
   try {
     const bestLandmark = options.landmarkRecognition?.bestJapanLandmark;
-    const landmarkQueries = bestLandmark ? [
-      bestLandmark.query,
-      bestLandmark.name,
-      ...(bestLandmark.aliases || []).slice(0, 5)
-    ] : [];
+    const rankedLandmarks = Array.isArray(options.landmarkRecognition?.topJapanLandmarks)
+      ? options.landmarkRecognition.topJapanLandmarks.slice(0, 5) : [];
+    const landmarkQueries = [...new Map([
+      ...(bestLandmark ? [bestLandmark] : []),
+      ...rankedLandmarks
+    ].flatMap((item) => [item?.query, item?.name, ...(item?.aliases || []).slice(0, 3)])
+      .map((value) => String(value || "").normalize("NFKC").trim())
+      .filter((value) => value.length >= 2 && value.length <= 120)
+      .map((value) => [value.toLocaleLowerCase(), value])).values()];
+    result.landmarkQueries = landmarkQueries;
     const found = await searchCommonsImages(result.ocr.text, candidates, onProgress, landmarkQueries);
     result.commons = await rankCommonsVisualMatches(canvas, found.slice(0, 8), onProgress, {
       useDino: options.useDinoVpr !== false
