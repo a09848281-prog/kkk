@@ -362,7 +362,7 @@ export async function loadPublicLandmarkSiglipClassifier(onProgress = () => {}) 
       transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_SIGLIP_MODEL_ID, {
         device: "wasm",
         dtype: "q4",
-        progress_callback: modelProgress(onProgress, "siglip_model_q4.onnx")
+        progress_callback: modelProgress(onProgress, "model_q4.onnx")
       }),
       900000,
       "SigLIPランドマーク認識モデルの取得・初期化が15分でタイムアウトしました。"
