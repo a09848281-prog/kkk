@@ -252,7 +252,8 @@ testAsync("fast mode evaluates one full-scene view with CLIP only", async () => 
     }
   );
   assert.equal(calls, 2, "fast mode runs photograph and illustration prompts once each");
-  assert.deepEqual(report.modelsUsed, ["Xenova/clip-vit-base-patch32"]);
+  assert.deepEqual(report.modelsUsed, ["clip"]);
+  assert.deepEqual(report.modelIds, ["Xenova/clip-vit-base-patch32"]);
   assert.equal(report.viewCount, 1, "fast mode retains only the full-scene view");
   assert.equal(report.fastMode, true);
 });
