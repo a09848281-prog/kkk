@@ -109,13 +109,22 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 } });
   await page.addInitScript(() => {
-    window.__NOVA_GEO_QA_HOOKS__ = {
-      landmarkClassifier: async (_image, labels, options) => labels.map((label) => ({
+    const mockLandmarkClassifier = async (_image, labels, options) => labels.map((label) => {
+      const text = String(label).toLowerCase();
+      const isTower = text.includes("tokyo tower") || text.includes("東京タワー")
+        || text.includes("日本電波塔");
+      const isSkytree = text.includes("tokyo skytree") || text.includes("東京スカイツリー");
+      const isEiffel = text.includes("eiffel tower") || text.includes("エッフェル塔");
+      return {
         label,
-        score: label.includes("Tokyo Tower")
-          ? (options.hypothesis_template.includes("illustration") ? 0.91 : 0.43)
-          : label.includes("Tokyo Skytree") ? 0.18 : 0.01
-      }))
+        score: isTower
+          ? (options.hypothesis_template.includes("illustration") ? 0.94 : 0.88)
+          : isSkytree ? 0.16 : isEiffel ? 0.02 : 0.005
+      };
+    });
+    window.__NOVA_GEO_QA_HOOKS__ = {
+      landmarkClassifier: mockLandmarkClassifier,
+      siglipClassifier: mockLandmarkClassifier
     };
   });
   const pageErrors = [];
@@ -164,23 +173,20 @@ try {
     const text = document.querySelector("#progressText")?.textContent || "";
     return wrap && !wrap.classList.contains("hidden") && /位置推定|GeoCLIP|画像を解析/.test(text);
   }, null, { timeout: 10000 });
-  await page.waitForFunction(() => document.querySelectorAll("#candidateResults .candidate").length === 10,
-    null, { timeout: 1200000 });
-  const predictionCount = await page.locator("#candidateResults .candidate").count();
-  const firstPrediction = await page.locator("#candidateResults .candidate").first().innerText();
-  assert.equal(predictionCount, 10);
-  assert.match(firstPrediction, /日本国内候補|周辺/);
-  assert.match(firstPrediction, /-?\d+\.\d{5}/);
-  assert.match(firstPrediction, /日本国内/);
   await page.waitForFunction(() =>
-    document.querySelector("#landmarkRecognitionStatus")?.textContent.includes("独立認識完了")
-    && document.querySelector("#landmarkRecognitionResults")?.textContent.includes("東京タワー"),
+    document.querySelectorAll("#candidateResults .final-location-card").length === 1,
+    null, { timeout: 1200000 });
+  const finalCardCount = await page.locator("#candidateResults .final-location-card").count();
+  const finalResult = await page.locator("#candidateResults .final-location-card").first().innerText();
+  assert.equal(finalCardCount, 1, "the UI must display exactly one final location result");
+  assert.match(finalResult, /東京タワー/);
+  assert.match(finalResult, /最終|FINAL|推定/);
+  await page.waitForFunction(() =>
+    document.querySelector("#landmarkRecognitionStatus")?.textContent.includes("2モデル・複数視点"),
     null, { timeout: 30000 });
-  const landmarkRecognition = await page.locator("#landmarkRecognitionResults").innerText();
-  assert.match(landmarkRecognition, /東京タワー/);
-  assert.match(landmarkRecognition, /イラスト説明文が優勢/);
-  assert.match(landmarkRecognition, /確率・実際の撮影地点・測位誤差ではありません/);
-
+  assert.equal(await page.locator("#candidateResults .final-location-card").count(), 1);
+  assert.equal(await page.locator("#map .candidate-pin").count(), 1,
+    "the final map must contain exactly one location marker");
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
     dimensions,
@@ -188,7 +194,7 @@ try {
     orbStatus,
     aiStatus,
     progressStarted: true,
-    predictions: predictionCount, firstPrediction, searchMode: "Japan-only coarse-to-fine"
+    finalCardCount, finalResult, searchMode: "Japan-only single-result fusion"
   });
 } finally {
   await browser.close();
