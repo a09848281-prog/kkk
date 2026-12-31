@@ -1437,58 +1437,43 @@ function updateMap(items) {
   state.markerLayer.clearLayers();
   state.candidateMarkers.clear();
 
-  const hasRankedCandidates = safeItems.length > 0;
-  const display = hasRankedCandidates ? safeItems.slice(0, 10) : state.landmarks;
-  const points = [];
-  display.forEach((item, index) => {
+  const item = safeItems[0] || null;
+  const hasFinalResult = Boolean(item);
+  if (item) {
     const lat = Number(item.lat), lon = Number(item.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    points.push([lat, lon]);
-    const rank = index + 1;
-    const icon = window.L.divIcon({
-      className: "",
-      html: '<span class="candidate-pin ' + (rank === 1 ? "first" : "") + '">' + (hasRankedCandidates ? rank : "★") + "</span>",
-      iconSize: rank === 1 ? [34, 34] : [28, 28],
-      iconAnchor: rank === 1 ? [17, 17] : [14, 14]
-    });
-
-    const referencePage = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
-    const locationNote = item.referenceGps
-      ? "この座標は照合したKartaView参照写真のGPS位置です。元画像の撮影位置と同一とは限りません。"
-      : "GeoCLIPの類似度順位であり、撮影GPSや確定地点ではありません。";
-    const popup = hasRankedCandidates
-      ? "<b>" + (item.referenceGps ? "公開道路写真の照合地点" : "参考候補 #" + rank)
-        + " · " + escapeHtml(item.municipality || item.name || "日本国内候補") + "</b><br>"
-        + escapeHtml(lat.toFixed(5) + ", " + lon.toFixed(5)) + "<br>"
-        + escapeHtml(item.evidenceStrength || "未検証 — AI類似度の順位のみ")
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      const icon = window.L.divIcon({
+        className: "",
+        html: '<span class="candidate-pin first">◎</span>',
+        iconSize: [38, 38],
+        iconAnchor: [19, 19]
+      });
+      const referencePage = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
+      const locationNote = item.locationNote
+        || (item.referenceGps
+          ? "この座標は照合したKartaView参照写真のGPS位置です。元画像の撮影位置と同一とは限りません。"
+          : item.landmarkAnchor
+            ? "この座標はランドマークの基準位置です。撮影者の立ち位置を示すものではありません。"
+            : "これは複数のAI・公開情報を統合した推定地点であり、撮影GPSの確定値ではありません。");
+      const popup = "<b>最終推定地点 · " + escapeHtml(item.municipality || item.name || "日本国内") + "</b><br>"
+        + escapeHtml(lat.toFixed(6) + ", " + lon.toFixed(6)) + "<br>"
+        + escapeHtml(item.confidenceLabel || item.evidenceStrength || "参考候補")
         + "<br><small>" + escapeHtml(locationNote) + "</small>"
         + (referencePage ? '<br><a href="' + escapeHtml(referencePage)
-          + '" target="_blank" rel="noopener noreferrer">照合した公開参照写真を開く ↗</a>' : "")
-      : "<b>" + escapeHtml(item.name) + "</b><br>" + escapeHtml(item.region);
-    const marker = window.L.marker([lat, lon], { icon }).bindPopup(popup);
-    marker.addTo(state.markerLayer);
-    if (item.id) state.candidateMarkers.set(item.id, marker);
-  });
+          + '" target="_blank" rel="noopener noreferrer">照合した公開参照写真を開く ↗</a>' : "");
+      const marker = window.L.marker([lat, lon], { icon }).bindPopup(popup);
+      marker.addTo(state.markerLayer);
+      if (item.id) state.candidateMarkers.set(item.id, marker);
 
-  const summary = $("mapSummary");
-  if (hasRankedCandidates) {
-    const top = safeItems[0];
-    summary.classList.remove("hidden");
-    $("mapCandidateTitle").textContent = "第1候補: " + (top.municipality || top.name);
-    $("mapCandidateDetail").textContent =
-      Number(top.lat).toFixed(5) + ", " + Number(top.lon).toFixed(5)
-      + " · " + (top.evidenceStrength || "未検証");
-    if (points.length > 1) {
-      state.map.fitBounds(window.L.latLngBounds(points), {
-        padding: [28, 28],
-        maxZoom: 9,
-        animate: false
-      });
-    } else if (points.length === 1) {
-      state.map.setView(points[0], 12, { animate: false });
+      $("mapSummary").classList.remove("hidden");
+      $("mapCandidateTitle").textContent = item.municipality || item.name || "日本国内の推定地点";
+      $("mapCandidateDetail").textContent =
+        lat.toFixed(6) + ", " + lon.toFixed(6) + " · " + (item.confidenceLabel || "参考候補");
+      const zoom = item.referenceGps || item.landmarkAnchor ? 16 : 13;
+      state.map.setView([lat, lon], zoom, { animate: false });
     }
   } else {
-    summary.classList.add("hidden");
+    $("mapSummary").classList.add("hidden");
     $("mapCandidateTitle").textContent = "—";
     $("mapCandidateDetail").textContent = "—";
     state.map.setView([36.5, 138.0], 5, { animate: false });
