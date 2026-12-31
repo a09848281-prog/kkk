@@ -1,9 +1,16 @@
-# NOVA GEO INTELLIGENCE v0.20.0
+# NOVA GEO INTELLIGENCE v0.21.0
+
+## v0.21.0 — aspect-safe landmark crops, wider reference search and evidence abstention
+- Landmark crops now use true square source regions instead of stretching a rectangular crop into a square. Four views are evaluated: a letterboxed full scene plus center/left/right crops for landscape images or center/top/bottom crops for portrait images.
+- Commons search now includes up to five independently ranked Japanese landmark hypotheses, not only the single top label, and cross-checks image titles against the full shortlist.
+- A GeoCLIP rank alone no longer produces a named coordinate. When there are fewer than two independent signals and no direct EXIF, strong public-reference, or agreed-landmark evidence, the app returns one explicit unresolved result and leaves the map unpinned.
+- The app continues to show exactly one final result. Hidden alternatives are used only for internal ranking and are not rendered as a candidate list.
+- Oceanir-inspired evidence workflow: separate landmark, OCR, road/reference-image and map signals, then fuse them; do not equate visual similarity with geographic proof. This is an independent implementation, not Oceanir's private model or API.
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
 
-## v0.20.0 single-result landmark and scene fusion
+## v0.21.0 single-result landmark and scene fusion
 
 - The result panel now displays **one final location only**. The map also displays one final marker. Intermediate GeoCLIP candidates remain internal to the ranking and are not shown as competing answers.
 - Landmark recognition runs CLIP ViT-B/32 and SigLIP base independently. Each model evaluates a full-scene view, a central crop, and a subject-focused crop using both photograph and illustration prompt modes. Prompt variants include the catalog description, query, aliases and generic/foreign distractors.
