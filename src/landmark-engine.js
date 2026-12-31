@@ -511,6 +511,216 @@ function medianNumber(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+function solveLinear3(matrix, vector) {
+  const rows = matrix.map((row, index) => [...row, vector[index]]);
+  for (let column = 0; column < 3; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < 3; row++) {
+      if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+    }
+    if (!Number.isFinite(rows[pivot][column]) || Math.abs(rows[pivot][column]) < 1e-10) return null;
+    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+    const divisor = rows[column][column];
+    for (let j = column; j < 4; j++) rows[column][j] /= divisor;
+    for (let row = 0; row < 3; row++) {
+      if (row === column) continue;
+      const factor = rows[row][column];
+      for (let j = column; j < 4; j++) rows[row][j] -= factor * rows[column][j];
+    }
+  }
+  const result = rows.map((row) => row[3]);
+  return result.every(Number.isFinite) ? result : null;
+}
+
+function fitAffinePatchTransform(points) {
+  if (!Array.isArray(points) || points.length < 3) return null;
+  const normal = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const rightX = [0, 0, 0];
+  const rightY = [0, 0, 0];
+  for (const point of points) {
+    const row = [point.rx, point.ry, 1];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) normal[i][j] += row[i] * row[j];
+      rightX[i] += row[i] * point.qx;
+      rightY[i] += row[i] * point.qy;
+    }
+  }
+  const x = solveLinear3(normal, rightX);
+  const y = solveLinear3(normal, rightY);
+  if (!x || !y) return null;
+  const determinant = x[0] * y[1] - x[1] * y[0];
+  const scale = Math.sqrt(Math.abs(determinant));
+  if (!Number.isFinite(scale) || scale < 0.18 || scale > 5) return null;
+  return {
+    a: x[0], b: x[1], c: x[2],
+    d: y[0], e: y[1], f: y[2],
+    determinant,
+    scale
+  };
+}
+
+function patchTransformResidual(transform, point) {
+  const predictedX = transform.a * point.rx + transform.b * point.ry + transform.c;
+  const predictedY = transform.d * point.rx + transform.e * point.ry + transform.f;
+  return Math.hypot(predictedX - point.qx, predictedY - point.qy);
+}
+
+function patchCoverage(points) {
+  const covered = new Set();
+  for (const point of points) {
+    const x = Math.max(0, Math.min(3, Math.floor(point.qx * 4)));
+    const y = Math.max(0, Math.min(3, Math.floor(point.qy * 4)));
+    covered.add(y * 4 + x);
+  }
+  return Number((covered.size / 16).toFixed(3));
+}
+
+function estimateTranslationPatchGeometry(points, tolerance) {
+  if (!points.length) return { inliers: [], dx: 0, dy: 0, residual: 1 };
+  const dx = points.map((point) => point.qx - point.rx);
+  const dy = points.map((point) => point.qy - point.ry);
+  const offsetX = medianNumber(dx);
+  const offsetY = medianNumber(dy);
+  const inliers = points.filter((point) =>
+    Math.hypot((point.qx - point.rx) - offsetX, (point.qy - point.ry) - offsetY) <= tolerance
+  );
+  const residual = inliers.length
+    ? inliers.reduce((sum, point) =>
+        sum + Math.hypot((point.qx - point.rx) - offsetX, (point.qy - point.ry) - offsetY), 0
+      ) / inliers.length
+    : 1;
+  return { inliers, dx: offsetX, dy: offsetY, residual };
+}
+
+export function estimatePatchGeometricConsistency(matches, options = {}) {
+  const points = (Array.isArray(matches) ? matches : []).filter((point) =>
+    Number.isFinite(point?.qx) && Number.isFinite(point?.qy)
+    && Number.isFinite(point?.rx) && Number.isFinite(point?.ry)
+    && point.qx >= 0 && point.qx <= 1 && point.qy >= 0 && point.qy <= 1
+    && point.rx >= 0 && point.rx <= 1 && point.ry >= 0 && point.ry <= 1
+  );
+  const tolerance = Math.max(0.04, Math.min(0.28, Number(options.spatialTolerance) || 0.13));
+  if (points.length < 4) {
+    const fallback = estimateTranslationPatchGeometry(points, tolerance);
+    return {
+      model: "translation",
+      matches: points.length,
+      inliers: fallback.inliers,
+      coverage: patchCoverage(fallback.inliers),
+      residual: fallback.residual,
+      offsetX: fallback.dx,
+      offsetY: fallback.dy,
+      transform: null
+    };
+  }
+
+  let best = null;
+  const maxTrials = 5000;
+  let seed = (points.length * 2654435761) >>> 0;
+  const nextRandom = (limit) => {
+    seed = (1664525 * seed + 1013904223) >>> 0;
+    return seed % limit;
+  };
+  const totalTriples = points.length * (points.length - 1) * (points.length - 2) / 6;
+  const trialCount = Math.min(maxTrials, totalTriples);
+  const seenTriples = new Set();
+
+  for (let trial = 0; trial < trialCount; trial++) {
+    let first, second, third;
+    if (totalTriples <= maxTrials) {
+      let remaining = trial;
+      let found = false;
+      for (let i = 0; i < points.length - 2 && !found; i++) {
+        const count = (points.length - i - 1) * (points.length - i - 2) / 2;
+        if (remaining >= count) { remaining -= count; continue; }
+        first = i;
+        for (let j = i + 1; j < points.length - 1; j++) {
+          const width = points.length - j - 1;
+          if (remaining >= width) { remaining -= width; continue; }
+          second = j;
+          third = j + 1 + remaining;
+          found = true;
+          break;
+        }
+      }
+      if (!found) continue;
+    } else {
+      let attempts = 0;
+      do {
+        first = nextRandom(points.length);
+        second = nextRandom(points.length);
+        third = nextRandom(points.length);
+        attempts++;
+      } while ((first === second || first === third || second === third) && attempts < 12);
+      if (first === second || first === third || second === third) continue;
+      const sorted = [first, second, third].sort((a, b) => a - b);
+      first = sorted[0]; second = sorted[1]; third = sorted[2];
+      const key = first + ":" + second + ":" + third;
+      if (seenTriples.has(key)) continue;
+      seenTriples.add(key);
+    }
+
+    const transform = fitAffinePatchTransform([points[first], points[second], points[third]]);
+    if (!transform) continue;
+    const inliers = [];
+    let residualSum = 0;
+    for (const point of points) {
+      const residual = patchTransformResidual(transform, point);
+      if (residual <= tolerance) {
+        inliers.push(point);
+        residualSum += residual;
+      }
+    }
+    const residual = inliers.length ? residualSum / inliers.length : Infinity;
+    if (!best || inliers.length > best.inliers.length
+      || (inliers.length === best.inliers.length && residual < best.residual)) {
+      best = { transform, inliers, residual };
+    }
+  }
+
+  const minimumInliers = Math.max(4, Math.min(8, Math.ceil(points.length * 0.25)));
+  if (!best || best.inliers.length < minimumInliers) {
+    const fallback = estimateTranslationPatchGeometry(points, tolerance);
+    return {
+      model: "translation",
+      matches: points.length,
+      inliers: fallback.inliers,
+      coverage: patchCoverage(fallback.inliers),
+      residual: fallback.residual,
+      offsetX: fallback.dx,
+      offsetY: fallback.dy,
+      transform: null
+    };
+  }
+
+  const refined = fitAffinePatchTransform(best.inliers) || best.transform;
+  const inliers = points.filter((point) => patchTransformResidual(refined, point) <= tolerance);
+  const offsetX = medianNumber(inliers.map((point) => point.qx - point.rx));
+  const offsetY = medianNumber(inliers.map((point) => point.qy - point.ry));
+  const residual = inliers.length
+    ? inliers.reduce((sum, point) => sum + patchTransformResidual(refined, point), 0) / inliers.length
+    : 1;
+  return {
+    model: "affine-ransac",
+    matches: points.length,
+    inliers,
+    coverage: patchCoverage(inliers),
+    residual: Number(residual.toFixed(4)),
+    offsetX: Number(offsetX.toFixed(3)),
+    offsetY: Number(offsetY.toFixed(3)),
+    transform: {
+      a: Number(refined.a.toFixed(4)),
+      b: Number(refined.b.toFixed(4)),
+      c: Number(refined.c.toFixed(4)),
+      d: Number(refined.d.toFixed(4)),
+      e: Number(refined.e.toFixed(4)),
+      f: Number(refined.f.toFixed(4)),
+      scale: Number(refined.scale.toFixed(4)),
+      determinant: Number(refined.determinant.toFixed(4))
+    }
+  };
+}
+
 export function matchDinoPatchFeatures(query, reference, options = {}) {
   const rowsA = Number(query?.rows) || 0;
   const rowsB = Number(reference?.rows) || 0;
@@ -522,7 +732,10 @@ export function matchDinoPatchFeatures(query, reference, options = {}) {
     || columns < 1 || columns !== Number(reference?.columns)
     || a.length < rowsA * columns || b.length < rowsB * columns
     || gridA * gridA !== rowsA || gridB * gridB !== rowsB) {
-    return { matches: 0, inliers: 0, coverage: 0, similarity: 0, geometricConsistency: 0 };
+    return {
+      matches: 0, inliers: 0, coverage: 0, similarity: 0,
+      geometricConsistency: 0, geometricModel: "none"
+    };
   }
 
   const threshold = Math.max(0.5, Math.min(0.98, Number(options.minSimilarity) || 0.72));
@@ -543,39 +756,35 @@ export function matchDinoPatchFeatures(query, reference, options = {}) {
   }
 
   const pairs = [];
-  const offsetsX = [], offsetsY = [];
   for (let i = 0; i < rowsA; i++) {
     const j = bestB[i];
     if (j < 0 || bestA[j] !== i || scoreA[i] < threshold) continue;
-    const ax = ((i % gridA) + 0.5) / gridA;
-    const ay = (Math.floor(i / gridA) + 0.5) / gridA;
-    const bx = ((j % gridB) + 0.5) / gridB;
-    const by = (Math.floor(j / gridB) + 0.5) / gridB;
-    const dx = ax - bx, dy = ay - by;
-    pairs.push({ i, dx, dy });
-    offsetsX.push(dx); offsetsY.push(dy);
+    const qx = ((i % gridA) + 0.5) / gridA;
+    const qy = (Math.floor(i / gridA) + 0.5) / gridA;
+    const rx = ((j % gridB) + 0.5) / gridB;
+    const ry = (Math.floor(j / gridB) + 0.5) / gridB;
+    pairs.push({ i, j, qx, qy, rx, ry, score: scoreA[i] });
   }
-  if (!pairs.length) return { matches: 0, inliers: 0, coverage: 0, similarity: 0, geometricConsistency: 0 };
+  if (!pairs.length) {
+    return {
+      matches: 0, inliers: 0, coverage: 0, similarity: 0,
+      geometricConsistency: 0, geometricModel: "none"
+    };
+  }
 
-  const medianX = medianNumber(offsetsX);
-  const medianY = medianNumber(offsetsY);
-  const tolerance = Math.max(0.06, Math.min(0.3, Number(options.spatialTolerance) || 0.18));
-  const inliers = pairs.filter((pair) =>
-    Math.hypot(pair.dx - medianX, pair.dy - medianY) <= tolerance
-  );
-  const covered = new Set(inliers.map((pair) => {
-    const x = Math.min(3, Math.floor(((pair.i % gridA) + 0.5) / gridA * 4));
-    const y = Math.min(3, Math.floor((Math.floor(pair.i / gridA) + 0.5) / gridA * 4));
-    return y * 4 + x;
-  }));
+  const geometry = estimatePatchGeometricConsistency(pairs, options);
+  const inliers = geometry.inliers;
   return {
     matches: pairs.length,
     inliers: inliers.length,
-    coverage: Number((covered.size / 16).toFixed(3)),
+    coverage: geometry.coverage,
     similarity: Number((inliers.length / Math.max(1, Math.min(rowsA, rowsB)) * 100).toFixed(2)),
     geometricConsistency: Number((inliers.length / pairs.length).toFixed(3)),
-    offsetX: Number(medianX.toFixed(3)),
-    offsetY: Number(medianY.toFixed(3))
+    geometricModel: geometry.model,
+    transform: geometry.transform,
+    residual: geometry.residual,
+    offsetX: geometry.offsetX,
+    offsetY: geometry.offsetY
   };
 }
 
