@@ -1046,7 +1046,7 @@ function renderCandidates(results) {
   }
 
   card.append(header, title, coordinate, notes, explanation, signals);
-  const referenceUrl = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
+  const referenceUrl = item.referenceGps ? trustedReferenceUrl(item.referencePageUrl) : "";
   const sourceUrl = item.landmarkAnchor
     ? safeExternalHttpsUrl(item.referenceUrl)
     : referenceUrl;
@@ -1055,7 +1055,9 @@ function renderCandidates(results) {
     link.href = sourceUrl;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = item.referenceGps ? "照合した公開道路写真を見る ↗" : "ランドマーク情報の参照元 ↗";
+    link.textContent = item.referenceGps
+      ? item.referenceSource === "Wikimedia Commons" ? "照合したCommons公開画像を見る ↗" : "照合した公開道路写真を見る ↗"
+      : "ランドマーク情報の参照元 ↗";
     card.append(link);
   }
   if (item.evidence?.landmarkName) {
@@ -1459,10 +1461,10 @@ function updateMap(items) {
         iconSize: [38, 38],
         iconAnchor: [19, 19]
       });
-      const referencePage = item.referenceGps ? trustedKartaViewUrl(item.referencePageUrl) : "";
+      const referencePage = item.referenceGps ? trustedReferenceUrl(item.referencePageUrl) : "";
       const locationNote = item.locationNote
         || (item.referenceGps
-          ? "この座標は照合したKartaView参照写真のGPS位置です。元画像の撮影位置と同一とは限りません。"
+          ? "この座標は照合した公開参照画像のGPS位置です。元画像の撮影位置と同一とは限りません。"
           : item.landmarkAnchor
             ? "この座標はランドマークの基準位置です。撮影者の立ち位置を示すものではありません。"
             : "これは複数のAI・公開情報を統合した推定地点であり、撮影GPSの確定値ではありません。");
@@ -1545,12 +1547,13 @@ function safeExternalHttpsUrl(value) {
   }
 }
 
-function trustedKartaViewUrl(value) {
+function trustedReferenceUrl(value) {
   try {
     const url = new URL(String(value || ""));
-    return url.protocol === "https:"
-      && (url.hostname === "kartaview.org" || url.hostname.endsWith(".kartaview.org"))
-      ? url.href : "";
+    const host = url.hostname.toLowerCase();
+    const isKartaView = host === "kartaview.org" || host.endsWith(".kartaview.org");
+    const isCommons = host === "commons.wikimedia.org" || host.endsWith(".commons.wikimedia.org");
+    return url.protocol === "https:" && (isKartaView || isCommons) ? url.href : "";
   } catch {
     return "";
   }
