@@ -1218,6 +1218,9 @@ async function compareLandmarks() {
       );
       evidence.exif = {
         gpsPresent: true,
+        latitude: state.metadata.gps.latitude,
+        longitude: state.metadata.gps.longitude,
+        altitude: Number.isFinite(state.metadata.gps.altitude) ? state.metadata.gps.altitude : null,
         candidateId: firstGeoClipCandidate.id,
         nearestDistanceKm: distanceKm
       };
