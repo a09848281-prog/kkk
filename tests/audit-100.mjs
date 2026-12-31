@@ -145,11 +145,11 @@ verify(ai.includes("function getCoordinateBatchSize()")
 verify(ai.includes("ほぼ単色、ぼけ、または低情報画像"), "featureless photos are rejected instead of guessed");
 verify(ai.includes("nearestDistance <= 5"), "landmark names require a nearby coordinate match");
 verify(ai.includes("filterJapanGallery"), "Japan coordinate filtering yields to the browser");
-verify(ai.includes("selectSpatiallyDistinct(nationalRanking, 14")
+verify(ai.includes("selectSpatiallyDistinct(nationalRanking, fastMode ? 8 : 14")
   && ai.includes('stage: "全国格子再探索"')
   && ai.includes("createPrefectureCoverageGrid(allPrefectureNames"),
-  "nationwide Japan grid is included before regional refinement");
-verify(ai.includes("selectSpatiallyDistinct(mid, 6"), "fine refinement seed count is bounded");
+  "full and time-budgeted nationwide Japan grids are included before regional refinement");
+verify(ai.includes("selectSpatiallyDistinct(mid, fastMode ? 3 : 6"), "fine refinement seed count is bounded in full and fast modes");
 verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
 verify(osint.includes("minimumConfidence = 75"), "OCR requires a strict confidence threshold");
 verify(osint.includes("independently repeated by both OCR views"), "OCR requires agreement across two image views");
