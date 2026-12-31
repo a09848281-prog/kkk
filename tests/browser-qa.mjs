@@ -187,6 +187,7 @@ try {
   assert.equal(await page.locator("#candidateResults .final-location-card").count(), 1);
   assert.equal(await page.locator("#map .candidate-pin").count(), 1,
     "the final map must contain exactly one location marker");
+  assert.match(finalResult, /EXIF|参照画像|ランドマーク|GeoCLIP/);
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
     dimensions,

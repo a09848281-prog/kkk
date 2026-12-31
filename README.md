@@ -1,9 +1,20 @@
-# NOVA GEO INTELLIGENCE v0.19.0
+# NOVA GEO INTELLIGENCE v0.20.0
 
 Browser-based photo geolocation research prototype. Hosted on GitHub Pages.
 
 
-## v0.19.0 prediction, evidence and offline setup improvements
+## v0.20.0 single-result landmark and scene fusion
+
+- The result panel now displays **one final location only**. The map also displays one final marker. Intermediate GeoCLIP candidates remain internal to the ranking and are not shown as competing answers.
+- Landmark recognition runs CLIP ViT-B/32 and SigLIP base independently. Each model evaluates a full-scene view, a central crop, and a subject-focused crop using both photograph and illustration prompt modes. Prompt variants include the catalog description, query, aliases and generic/foreign distractors.
+- The zero-shot classifier requests **all candidate labels**, rather than relying on the pipeline's default top-five output. CLIP and SigLIP run sequentially and each owned pipeline is released before the next is loaded to reduce peak memory.
+- The recognized landmark name and aliases are used to search Wikimedia Commons even when OCR finds no visible text. Public reference photos are compared using FAST/BRIEF geometry and DINOv2 descriptors. A Commons reference-photo GPS becomes a candidate only when the text context and strong visual/geometric tests agree.
+- Valid Japan EXIF GPS from the original photo is included as a first-priority data source. The final result labels it as file metadata and warns that tags can be copied or edited.
+- A strong CLIP/SigLIP landmark result influences nearby GeoCLIP locations. A landmark anchor may be shown only with an explicit note that it is the landmark's reference coordinate, not necessarily the photographer's position.
+- Estimated model weights are about **612 MB**: GeoCLIP 189.5 MB + DINOv2 15 MB + CLIP 189.4 MB + SigLIP 218 MB. Tokenizers, OCR files, Japan data, IndexedDB vectors, runtime files and browser memory are additional. The first-run storage guard remains 1 GB; actual browser quotas vary.
+- Functional tests now verify Tokyo Tower label ranking, model agreement, all-label return, one-result fusion, EXIF priority, and strong/weak Commons GPS matches. The browser integration uses deterministic mock landmark classifiers; it does **not** measure real-world Tokyo Tower accuracy or establish a geolocation error bound.
+
+## Previous release: v0.19.0 prediction, evidence and offline setup improvements
 
 - The Japan search now combines the GeoCLIP coordinate gallery with an independent nationwide 8 km reference grid across all 47 prefectures. The grid spacing is a search-sampling interval, **not** a location-accuracy guarantee.
 - GeoCLIP coordinate embeddings are precomputed during first-run setup and stored in IndexedDB. Later predictions reuse stored coordinate vectors instead of recomputing every location embedding. If persistent storage is unavailable or full, setup reports that limitation rather than claiming the cache was saved.
