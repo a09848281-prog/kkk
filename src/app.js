@@ -119,6 +119,11 @@ async function handleFile(file) {
   state.imageInfo = null;
   state.previewUrl = null;
   state.analysis = null;
+  state.metadata = null;
+  state.sceneEvidence = null;
+  state.landmarkRecognition = null;
+  state.regionalEvidence = null;
+  state.finalLocation = null;
   resetMetadataPanel();
   resetSceneEvidence();
   updateMap([]);
@@ -1428,7 +1433,7 @@ async function initMap() {
     window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
   });
   window.addEventListener("resize", () => map.invalidateSize({ pan: false }), { passive: true });
-  updateMap(state.landmarks);
+  updateMap([]);
 }
 
 function updateMap(items) {
@@ -1563,6 +1568,11 @@ function clearPhoto() {
   state.imageInfo = null;
   state.previewUrl = null;
   state.analysis = null;
+  state.metadata = null;
+  state.sceneEvidence = null;
+  state.landmarkRecognition = null;
+  state.regionalEvidence = null;
+  state.finalLocation = null;
   fileInput.value = "";
   $("photoPreview").removeAttribute("src");
   $("previewWrap").classList.add("hidden");
