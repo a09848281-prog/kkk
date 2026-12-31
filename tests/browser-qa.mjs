@@ -167,6 +167,7 @@ try {
   const aiStatus = await page.locator("#dinoStatus").innerText();
   assert.equal(aiStatus, "準備完了", "GeoCLIP Q4 models should initialize successfully");
 
+  const predictionStartedAt = Date.now();
   await page.locator("#compareButton").click();
   await page.waitForFunction(() => {
     const wrap = document.querySelector("#progressWrap");
@@ -175,19 +176,20 @@ try {
   }, null, { timeout: 10000 });
   await page.waitForFunction(() =>
     document.querySelectorAll("#candidateResults .final-location-card").length === 1,
-    null, { timeout: 1200000 });
+    null, { timeout: 30000 });
+  const predictionElapsedMs = Date.now() - predictionStartedAt;
   const finalCardCount = await page.locator("#candidateResults .final-location-card").count();
   const finalResult = await page.locator("#candidateResults .final-location-card").first().innerText();
-  assert.equal(finalCardCount, 1, "the UI must display exactly one final location result");
-  assert.match(finalResult, /東京タワー/);
-  assert.match(finalResult, /最終|FINAL|推定/);
-  await page.waitForFunction(() =>
-    document.querySelector("#landmarkRecognitionStatus")?.textContent.includes("2モデル・複数視点"),
-    null, { timeout: 30000 });
+  assert.equal(finalCardCount, 1, "the fast path must display exactly one final result");
+  assert.match(finalResult, /撮影場所を特定できませんでした/,
+    "synthetic noise must not be mislabeled as Tokyo Tower when no corroborating evidence exists");
+  assert.ok(predictionElapsedMs <= 25000,
+    "the warm-model fast path must return promptly instead of waiting indefinitely");
+  assert.match(await page.locator("#landmarkRecognitionStatus").innerText(), /明確なランドマーク一致なし|補助AIを利用できません/);
   assert.equal(await page.locator("#candidateResults .final-location-card").count(), 1);
-  assert.equal(await page.locator("#map .candidate-pin").count(), 1,
-    "the final map must contain exactly one location marker");
-  assert.match(finalResult, /EXIF|参照画像|ランドマーク|GeoCLIP/);
+  assert.equal(await page.locator("#map .candidate-pin").count(), 0,
+    "an unresolved result must not create a misleading map marker");
+  assert.match(finalResult, /GeoCLIP|地理的な裏付け/);
   assert.deepEqual(pageErrors, [], "browser must not raise uncaught JavaScript errors");
   console.log("Browser integration passed:", {
     dimensions,
