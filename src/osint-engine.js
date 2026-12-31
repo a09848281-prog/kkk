@@ -1289,6 +1289,7 @@ export function selectSingleFinalLocation(candidates, evidence = {}, regionalRep
 
   const itemEvidence = selected.evidence || {};
   const independentSignals = [
+    Number.isFinite(itemEvidence.baseGeoCLIPRank),
     itemEvidence.ocrMapNameMatches >= 2,
     itemEvidence.geotaggedVisualMatches > 0,
     itemEvidence.streetVisualMatches > 0,
