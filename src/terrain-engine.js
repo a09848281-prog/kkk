@@ -1,4 +1,4 @@
-import { fetchJsonWithRetry } from "./network.js?v=0.20.0";
+import { fetchJsonWithRetry } from "./network.js?v=0.22.0";
 
 const GSI_ELEVATION_ENDPOINT = "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php";
 
@@ -28,11 +28,12 @@ export function makeTerrainSampleCoordinates(latitude, longitude, offsetMeters =
   ];
 }
 
-export async function sampleTerrainProfiles(candidates, onProgress = () => {}) {
+export async function sampleTerrainProfiles(candidates, onProgress = () => {}, options = {}) {
+  const fastMode = options.fastMode === true;
   const points = (candidates || []).filter((item) =>
     Number.isFinite(item?.lat) && Number.isFinite(item?.lon)
     && item.lat >= 20 && item.lat <= 45.8 && item.lon >= 122 && item.lon <= 154.5
-  ).slice(0, 3);
+  ).slice(0, fastMode ? 1 : 3);
   const results = [];
   let requestCount = 0;
 
@@ -51,7 +52,7 @@ export async function sampleTerrainProfiles(candidates, onProgress = () => {}) {
         const data = await fetchJsonWithRetry(GSI_ELEVATION_ENDPOINT + "?" + params.toString(), {
           mode: "cors",
           headers: { Accept: "application/json" }
-        }, { attempts: 2, timeoutMs: 12000, baseDelayMs: 500, maxDelayMs: 1800 });
+        }, { attempts: fastMode ? 1 : 2, timeoutMs: fastMode ? 2500 : 12000, baseDelayMs: 500, maxDelayMs: 1800 });
         const parsed = parseGsiElevation(data);
         samples.push({ ...point, ...parsed, available: !!parsed });
       } catch (error) {
@@ -76,7 +77,7 @@ export async function sampleTerrainProfiles(candidates, onProgress = () => {}) {
         ? Number((Math.max(...elevations) - Math.min(...elevations)).toFixed(1)) : null,
       source: [...new Set(valid.map((sample) => sample.source))].join(" / "),
       samples,
-      warning: valid.length < 3 ? "標高データが十分に取得できませんでした。" : ""
+      warning: valid.length < (fastMode ? 1 : 3) ? "標高データが十分に取得できませんでした。" : ""
     });
   }
   return results;
