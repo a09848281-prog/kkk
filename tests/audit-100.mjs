@@ -155,7 +155,8 @@ verify(ai.includes("selectSpatiallyDistinct(mid, 3")
   "fine refinement seed count is bounded in full and fast modes");
 verify(osint.includes("confidence < minimumConfidence"), "low-confidence OCR words are rejected");
 verify(osint.includes("minimumConfidence = 75"), "OCR requires a strict confidence threshold");
-verify(osint.includes("independently repeated by both OCR views"), "OCR requires agreement across two image views");
+verify(osint.includes("consensusOcrWords") && osint.includes("if (fastMode)"),
+  "full OCR requires two-view agreement while the timed path uses one bounded pass");
 verify(osint.includes("item.geoclipImageSimilarity < 0.84"), "street imagery requires high GeoCLIP similarity");
 verify(osint.includes("item.dinoImageSimilarity < 0.78"), "street imagery requires independent DINOv2 similarity");
 verify(app.includes("seamlessphoto"), "GSI aerial tile layer is available");
