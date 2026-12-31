@@ -185,7 +185,7 @@ verify(landmarkRecognition.includes("estimatedModelWeightsMB = modelIds.reduce")
   "recognition report exposes both model weights in the Q4 budget");
 verify(app.includes("recognizePublicLandmarks"), "app runs independent visual landmark recognition");
 verify(app.includes("renderPublicLandmarkRecognition"), "app displays independent landmark results");
-verify(app.includes("__NOVA_GEO_QA_HOOKS__"), "app supports deterministic QA classifier injection");
+verify(app.includes("追加CLIPモデルの初期化を行いません") && app.includes("skipped-fast-mode"), "interactive fast path avoids secondary-model cold initialization");
 verify(html.includes("landmarkRecognitionPanel"), "illustration-aware landmark panel is displayed");
 verify(html.includes("landmarkRecognitionResults"), "landmark recognition results panel exists");
 verify(html.includes("写真") && html.includes("イラスト"), "landmark panel describes photo and illustration modes");
