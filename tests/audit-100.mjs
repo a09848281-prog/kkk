@@ -220,7 +220,7 @@ verify(app.includes("deadlineAt = startedAt + 19000"), "interactive prediction h
 verify(app.includes("fastMode: true") && app.includes("fastMaxGalleryEntries: 1100"), "primary prediction uses spatially sampled fast GeoCLIP search");
 verify(regional.includes("建物と断定する物体認識ではありません"), "visual clue output avoids claiming red pixels are a house");
 verify(app.includes("attachRegionalStreetEvidence"), "KartaView street evidence is linked to intersections");
-verify(app.includes("commercial-safe workflow"), "commercial workflow disables non-commercial StreetCLIP");
+verify(ai.includes("const ALLOW_NONCOMMERCIAL_MODELS = false"), "StreetCLIP remains disabled under the commercial-safe model policy");
 verify(html.includes("regionalPanel"), "regional investigation panel is displayed");
 verify(html.includes("regionalStrongMatches"), "strong public intersection image matches have a dedicated panel");
 verify(html.includes("v0.22.0") && !html.includes("v0.15.0") && !html.includes("v0.14.0"), "app shell cache keys are refreshed for v0.22.0");
