@@ -5,6 +5,7 @@ let transformersModulePromise;
 let galleryPromise;
 let dinoVprPromise;
 let publicLandmarkClassifierPromise;
+let publicLandmarkSiglipClassifierPromise;
 const TRANSFORMERS_SOURCES = [
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
   "https://esm.sh/@huggingface/transformers@3.8.1?bundle",
@@ -342,6 +343,57 @@ export async function loadPublicLandmarkClassifier(onProgress = () => {}) {
     throw error;
   });
   return publicLandmarkClassifierPromise;
+}
+
+export const PUBLIC_LANDMARK_SIGLIP_MODEL_ID = "Xenova/siglip-base-patch16-224";
+export const PUBLIC_LANDMARK_SIGLIP_WEIGHT_ESTIMATE_MB = 218;
+
+export async function loadPublicLandmarkSiglipClassifier(onProgress = () => {}) {
+  if (publicLandmarkSiglipClassifierPromise) return publicLandmarkSiglipClassifierPromise;
+  publicLandmarkSiglipClassifierPromise = (async () => {
+    const transformers = await importTransformers(onProgress);
+    if (typeof transformers.pipeline !== "function") {
+      throw new Error("Transformers.js zero-shot-image-classification pipelineがありません。");
+    }
+    configureRuntime(transformers.env);
+    progress(onProgress, "landmark-siglip-runtime",
+      "第2ランドマーク認識器 SigLIP Q4 CPU（約218 MB）を準備中…");
+    const classifier = await retryOperation(() => withTimeout(
+      transformers.pipeline("zero-shot-image-classification", PUBLIC_LANDMARK_SIGLIP_MODEL_ID, {
+        device: "wasm",
+        dtype: "q4",
+        progress_callback: modelProgress(onProgress, "siglip_model_q4.onnx")
+      }),
+      900000,
+      "SigLIPランドマーク認識モデルの取得・初期化が15分でタイムアウトしました。"
+    ), {
+      attempts: 2,
+      baseDelayMs: 2000,
+      maxDelayMs: 10000,
+      onRetry: ({ attempt, error }) => progress(onProgress, "landmark-siglip-retry",
+        "SigLIPモデルの取得を再試行します（" + (attempt + 1) + "/2）。"
+        + (error?.message ? " " + error.message : ""))
+    });
+    progress(onProgress, "landmark-siglip-ready",
+      "第2ランドマーク認識器 SigLIP Q4 / WASM CPUの準備完了。");
+    return classifier;
+  })().catch((error) => {
+    publicLandmarkSiglipClassifierPromise = null;
+    throw error;
+  });
+  return publicLandmarkSiglipClassifierPromise;
+}
+
+export async function releasePublicLandmarkSiglipClassifier() {
+  const promise = publicLandmarkSiglipClassifierPromise;
+  publicLandmarkSiglipClassifierPromise = null;
+  if (!promise) return;
+  try {
+    const classifier = await promise;
+    await classifier?.dispose?.();
+  } catch {
+    // A failed model load has no live pipeline to dispose.
+  }
 }
 
 export async function releasePublicLandmarkClassifier() {
@@ -1594,11 +1646,15 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
   await loadDinoVprModel((info) => onProgress({ ...info, preloadStage: "DINOv2" }));
   await releaseDinoVprModel();
 
-  report("ランドマークCLIP", 70, "独立ランドマーク認識モデルを取得中（約190 MB）…");
+  report("ランドマークCLIP", 68, "第1ランドマーク認識モデル CLIPを取得中（約190 MB）…");
   await loadPublicLandmarkClassifier((info) => onProgress({ ...info, preloadStage: "ランドマークCLIP" }));
   await releasePublicLandmarkClassifier();
 
-  report("完了", 100, "AIモデル・OCR・全国位置データ・座標特徴の初回準備が完了しました。", {
+  report("ランドマークSigLIP", 82, "第2ランドマーク認識モデル SigLIPを取得中（約218 MB）…");
+  await loadPublicLandmarkSiglipClassifier((info) => onProgress({ ...info, preloadStage: "ランドマークSigLIP" }));
+  await releasePublicLandmarkSiglipClassifier();
+
+  report("完了", 100, "2種類のランドマークAI・OCR・全国位置データ・座標特徴の初回準備が完了しました。", {
     coordinateEmbeddings: coordinateCacheStats.total,
     cachedCoordinateEmbeddings: coordinateCacheStats.cached,
     computedCoordinateEmbeddings: coordinateCacheStats.computed
@@ -1610,7 +1666,8 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
     landPolygonCount: polygons.length,
     coordinateCacheStats,
     modelWeightsEstimateMB: Math.round((MODEL_WEIGHT_ESTIMATE_MB
-      + 15 + PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB) * 10) / 10,
+      + 15 + PUBLIC_LANDMARK_CLIP_WEIGHT_ESTIMATE_MB
+      + PUBLIC_LANDMARK_SIGLIP_WEIGHT_ESTIMATE_MB) * 10) / 10,
     elapsedMs: Date.now() - startedAt
   };
 }
