@@ -1964,8 +1964,7 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
   let polygons = [];
   let japanCoordinates = [];
   let coordinateCacheStats = { total: 0, cached: 0, computed: 0 };
-  try {
-    report("地理データ", 30, "日本全国の陸地境界と10万地点ギャラリーを保存中…");
+  report("地理データ", 30, "日本全国の陸地境界と10万地点ギャラリーを保存中…");
     [gallery, polygons] = await Promise.all([
       loadCoordinateGallery(),
       loadJapanLandGeometry()
@@ -2003,8 +2002,7 @@ export async function preloadAllModelsAndData(onProgress = () => {}) {
         { cached: info.cached, computed: info.computed }
       )
     );
-    coordinateCacheStats.nationwideGridEntries = nationwideGrid.length;
-  }
+  coordinateCacheStats.nationwideGridEntries = nationwideGrid.length;
 
   // Keep GeoCLIP resident after preload. Reusing the live WASM session avoids
   // paying model initialization cost again when the user starts prediction.
