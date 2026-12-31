@@ -1270,6 +1270,7 @@ async function compareLandmarks() {
           }, {
             fastMode: true,
             deadlineAt,
+            skipOcr: !state.preloaded,
             useDinoVpr: false,
             landmarkRecognition: state.landmarkRecognition
           }),
