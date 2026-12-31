@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { coordinateEmbeddingKey } from "../src/landmark-engine.js?v=0.20.0";
+import { coordinateEmbeddingKey } from "../src/landmark-engine.js?v=0.22.0";
 
 const a = coordinateEmbeddingKey({ lat: 35.681411, lon: 139.767121 });
 const b = coordinateEmbeddingKey({ lat: 35.681412, lon: 139.767122 });
