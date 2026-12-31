@@ -1228,7 +1228,7 @@ async function compareLandmarks() {
       topOutsideOrGeneric: [],
       warnings: []
     };
-    if (remaining() > 4200) {
+    if (state.preloaded && remaining() > 4200) {
       const isLocalQaHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
       const qaClipClassifier = isLocalQaHost
         && typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
@@ -1258,7 +1258,7 @@ async function compareLandmarks() {
         state.landmarkRecognition.warnings.push("高速ランドマーク認識: " + (error?.message || String(error)));
       }
     } else {
-      state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、ランドマーク認識モデルの追加ロードを省略しました。");
+      state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、事前準備済みのランドマークモデルがない場合は追加ロードを省略しました。");
     }
     if (predictionToken !== state.selectionToken) return;
     renderPublicLandmarkRecognition(state.landmarkRecognition);
