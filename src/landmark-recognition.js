@@ -557,7 +557,9 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
   }
   onProgress({
     status: "landmark-complete",
-    message: "CLIP・SigLIPの複数画像範囲・写真/イラスト説明文の総合照合が完了しました。",
+    message: options.fastMode
+      ? "高速CLIPの全景・写真/イラスト説明文の照合が完了しました。"
+      : "CLIP・SigLIPの複数画像範囲・写真/イラスト説明文の総合照合が完了しました。",
     resultCount: report.topJapanLandmarks.length,
     modelsUsed: modelIds
   });
