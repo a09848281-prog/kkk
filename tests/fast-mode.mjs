@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { sampleSpatiallyDistributedCoordinates } from "../src/landmark-engine.js?v=0.22.0";
+import { readFile } from "node:fs/promises";
+import { sampleSpatiallyDistributedCoordinates } from "../src/landmark-engine.js?v=0.23.0";
 
 function makeGrid() {
   const points = [];
@@ -33,4 +34,10 @@ assert.ok(occupiedCells.size >= 60,
 assert.deepEqual(sampleSpatiallyDistributedCoordinates([], 10), []);
 assert.equal(sampleSpatiallyDistributedCoordinates(source, 0).length, source.length,
   "zero falls back to the safe default sampling limit");
-console.log("Fast prediction spatial-sampling tests passed.");
+const app = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+assert.match(app, /startedAt \+ 60000/, "interactive prediction budget is 60 seconds");
+assert.doesNotMatch(app, /startedAt \+ 19000/, "the old 19-second cutoff is removed");
+assert.match(app, /fastMaxGalleryEntries: 600/, "gallery scoring is bounded for mobile");
+assert.match(app, /fastMaxNationwideEntries: 500/, "nationwide refinement is bounded for mobile");
+assert.match(app, /追加CLIPモデルの初期化を行いません/, "cold secondary-model startup is skipped");
+console.log("Fast prediction 60-second and mobile-budget tests passed.");
