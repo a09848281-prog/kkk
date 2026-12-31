@@ -1149,7 +1149,7 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
       evidence: {
         baseGeoCLIPRank: null,
         ocrMapNameMatches: textMatchesOcr ? 1 : 0,
-        geotaggedVisualMatches: 1,
+        geotaggedVisualMatches: 0,
         regionalVisualMatches: 0,
         commonsVisualMatches: 1,
         landmarkName: landmarkMatch.points > 0 ? bestLandmark.name : "",
