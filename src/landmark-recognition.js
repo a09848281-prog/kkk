@@ -4,14 +4,14 @@ import {
   loadPublicLandmarkSiglipClassifier,
   releasePublicLandmarkSiglipClassifier,
   isJapanCoordinate
-} from "./landmark-engine.js?v=0.20.0";
+} from "./landmark-engine.js?v=0.21.0";
 
-export const LANDMARK_RECOGNITION_VERSION = "0.20.0";
+export const LANDMARK_RECOGNITION_VERSION = "0.21.0";
 export const LANDMARK_PROMPT_MODES = Object.freeze([
   { id: "photograph", template: "A photograph clearly showing {}." },
   { id: "illustration", template: "An illustration, drawing, or anime background clearly showing {}." }
 ]);
-export const LANDMARK_IMAGE_VIEW_COUNT = 3;
+export const LANDMARK_IMAGE_VIEW_COUNT = 4;
 
 export const LANDMARK_NEGATIVE_LABELS = Object.freeze([
   { id: "__generic-tower", label: "an ordinary telecommunications mast with no distinctive observation deck" },
@@ -374,6 +374,31 @@ function drawCenterCrop(source, widthRatio, heightRatio, size = 336) {
   return canvas;
 }
 
+export function computeSquareCropRect(width, height, centerX = 0.5, centerY = 0.5, fraction = 0.96) {
+  const w = Number(width), h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) {
+    throw new TypeError("画像の幅と高さが不正です。");
+  }
+  const safeFraction = Math.max(0.35, Math.min(1, Number(fraction) || 0.96));
+  const side = Math.max(1, Math.min(w, h) * safeFraction);
+  const cx = Math.max(0, Math.min(1, Number(centerX) || 0.5)) * w;
+  const cy = Math.max(0, Math.min(1, Number(centerY) || 0.5)) * h;
+  const sx = Math.max(0, Math.min(w - side, cx - side / 2));
+  const sy = Math.max(0, Math.min(h - side, cy - side / 2));
+  return { sx, sy, size: side, sw: side, sh: side };
+}
+
+function drawSquareCrop(source, centerX, centerY, size = 336) {
+  const rect = computeSquareCropRect(source.width, source.height, centerX, centerY);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("ランドマーク正方形Cropを作成できません。");
+  context.drawImage(source, rect.sx, rect.sy, rect.size, rect.size, 0, 0, size, size);
+  return canvas;
+}
+
 export function createLandmarkImageViews(source, size = 336) {
   if (!source || !Number.isFinite(Number(source.width)) || !Number.isFinite(Number(source.height))
     || source.width < 1 || source.height < 1) {
@@ -381,12 +406,12 @@ export function createLandmarkImageViews(source, size = 336) {
   }
   if (typeof document === "undefined") return [source];
   const aspect = source.width / source.height;
-  const focusWidth = aspect >= 1 ? 0.92 : 0.72;
-  const focusHeight = aspect >= 1 ? 0.72 : 0.92;
+  const centers = aspect >= 1
+    ? [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]]
+    : [[0.5, 0.5], [0.5, 0.2], [0.5, 0.8]];
   return [
     drawLetterboxedCanvas(source, size),
-    drawCenterCrop(source, 0.78, 0.78, size),
-    drawCenterCrop(source, focusWidth, focusHeight, size)
+    ...centers.map(([x, y]) => drawSquareCrop(source, x, y, size))
   ];
 }
 
