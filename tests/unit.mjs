@@ -16,6 +16,7 @@ import {
   poolDinoVprFeatures,
   dinoPatchFeaturesFromTensor,
   matchDinoPatchFeatures,
+  estimatePatchGeometricConsistency,
   normalizeStreetClipPredictions,
   findJapanPrefecture,
   createPrefectureCoverageGrid,
@@ -280,6 +281,38 @@ check("DINOv2 mutual patch matcher keeps spatially consistent correspondence", (
   assert.equal(result.coverage, 1);
   assert.equal(result.geometricConsistency, 1);
 });
+check("DINOv2 affine RANSAC tolerates scale, rotation and mild viewpoint changes", () => {
+  const referencePoints = [
+    [0.10, 0.10], [0.30, 0.12], [0.55, 0.13], [0.78, 0.18],
+    [0.18, 0.42], [0.42, 0.48], [0.68, 0.43], [0.86, 0.63],
+    [0.16, 0.78], [0.47, 0.82], [0.72, 0.84]
+  ];
+  const matches = referencePoints.map(([rx, ry]) => ({
+    rx, ry,
+    qx: 0.82 * rx - 0.08 * ry + 0.12,
+    qy: 0.06 * rx + 0.88 * ry + 0.05
+  }));
+  matches.push(
+    { rx: 0.22, ry: 0.24, qx: 0.86, qy: 0.09 },
+    { rx: 0.61, ry: 0.26, qx: 0.07, qy: 0.91 },
+    { rx: 0.33, ry: 0.68, qx: 0.91, qy: 0.88 }
+  );
+  const result = estimatePatchGeometricConsistency(matches);
+  assert.equal(result.model, "affine-ransac");
+  assert.ok(result.inliers.length >= referencePoints.length);
+  assert.ok(result.coverage >= 0.35);
+  assert.ok(result.transform && Number.isFinite(result.transform.scale));
+});
+check("DINOv2 patch geometry falls back safely for too few correspondences", () => {
+  const result = estimatePatchGeometricConsistency([
+    { rx: 0.2, ry: 0.2, qx: 0.3, qy: 0.3 },
+    { rx: 0.6, ry: 0.2, qx: 0.7, qy: 0.3 },
+    { rx: 0.3, ry: 0.7, qx: 0.4, qy: 0.8 }
+  ]);
+  assert.equal(result.model, "translation");
+  assert.equal(result.inliers.length, 3);
+});
+
 check("GSI elevation parser accepts valid DEM data and rejects no-data values", () => {
   assert.deepEqual(parseGsiElevation({ elevation: "42.7", hsrc: "5m（レーザ）" }),
     { elevation: 42.7, source: "5m（レーザ）" });
