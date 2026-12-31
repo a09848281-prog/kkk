@@ -1,10 +1,10 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.20.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.20.0";
-import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.20.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.20.0";
-import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.20.0";
-import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.20.0";
-import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.20.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.21.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.21.0";
+import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.21.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.21.0";
+import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.21.0";
+import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.21.0";
+import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.21.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -394,7 +394,7 @@ async function preloadMapLibraries() {
     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
   ];
   if (!("caches" in window)) return { cached: 0, total: urls.length };
-  const cache = await caches.open("nova-geo-map-v0.20.0");
+  const cache = await caches.open("nova-geo-map-v0.21.0");
   let cached = 0;
   for (const url of urls) {
     try {
@@ -456,7 +456,7 @@ async function prepareOfflineResources() {
     if (addedBytes > maxBytes) {
       throw new Error("このアプリの初回保存量が1 GBの上限を超えました。ブラウザの保存領域を確認してください。");
     }
-    try { localStorage.setItem("nova-geo-preloaded-v0.20.0", "1"); } catch { /* marker is optional */ }
+    try { localStorage.setItem("nova-geo-preloaded-v0.21.0", "1"); } catch { /* marker is optional */ }
     state.preloaded = true;
     state.geoReady = false;
     setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
@@ -990,6 +990,30 @@ function renderCandidates(results) {
     return;
   }
 
+  if (item.unresolved === true) {
+    const card = document.createElement("article");
+    card.className = "final-location-card unresolved-location-card";
+    const header = document.createElement("div");
+    header.className = "final-location-header";
+    const kicker = document.createElement("small");
+    kicker.textContent = "FINAL LOCATION · 総合判定";
+    const confidence = document.createElement("span");
+    confidence.className = "final-confidence low";
+    confidence.textContent = item.confidenceLabel || "低 — 地理的な裏付けが不足";
+    header.append(kicker, confidence);
+    const title = document.createElement("h3");
+    title.textContent = item.name || "撮影場所を特定できませんでした";
+    const note = document.createElement("p");
+    note.className = "final-location-note";
+    note.textContent = item.locationNote || "誤った座標を表示しないため、判定を保留しました。";
+    const explanation = document.createElement("p");
+    explanation.className = "final-location-explanation";
+    explanation.textContent = item.evidenceStrength || "複数の独立した地理的根拠が見つかりませんでした。";
+    card.append(header, title, note, explanation);
+    candidateResults.append(card);
+    return;
+  }
+
   const card = document.createElement("article");
   card.className = "final-location-card";
   const header = document.createElement("div");
@@ -1455,7 +1479,14 @@ function updateMap(items) {
   state.candidateMarkers.clear();
 
   const item = safeItems[0] || null;
-  const hasFinalResult = Boolean(item);
+  if (item?.unresolved === true) {
+    $("mapSummary").classList.add("hidden");
+    $("mapCandidateTitle").textContent = "判定保留";
+    $("mapCandidateDetail").textContent = "位置を裏付ける根拠が不足しています。";
+    state.map.setView([36.5, 138.0], 5, { animate: false });
+    window.requestAnimationFrame(() => state.map?.invalidateSize?.({ pan: false }));
+    return;
+  }
   if (item) {
     const lat = Number(item.lat), lon = Number(item.lon);
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
@@ -1663,7 +1694,7 @@ async function init() {
   const startupWarnings = [];
   try {
     if ("serviceWorker" in navigator) {
-      await navigator.serviceWorker.register("./service-worker.js?v=0.20.0");
+      await navigator.serviceWorker.register("./service-worker.js?v=0.21.0");
     }
   } catch (error) {
     startupWarnings.push("オフライン用アプリ本体キャッシュは未登録です: " + (error?.message || String(error)));
@@ -1675,7 +1706,7 @@ async function init() {
     startupWarnings.push("補助ランドマークは未取得です。GPSモデル単独で続行できます。");
   }
   try {
-    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.20.0") === "1";
+    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.21.0") === "1";
   } catch { state.preloaded = false; }
   if (state.preloaded && $("preloadStatus")) {
     $("preloadStatus").textContent = "以前の一括準備記録あり。モデルキャッシュが消えている場合は再実行してください。";
