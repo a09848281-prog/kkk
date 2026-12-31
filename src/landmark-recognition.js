@@ -436,8 +436,7 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
         });
         const output = await withRecognitionTimeout(
           classifier(views[viewIndex], promptInventory.labels, {
-            hypothesis_template: mode.template,
-            top_k: promptInventory.labels.length
+            hypothesis_template: mode.template
           }),
           Number.isFinite(options.inferenceTimeoutMs)
             ? Math.max(10000, Math.min(180000, options.inferenceTimeoutMs)) : 120000,

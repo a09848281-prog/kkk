@@ -151,10 +151,10 @@ test("CLIP-only fallback never claims two-model agreement", () => {
 
 testAsync("recognition runs both models across three image views and two prompt modes", async () => {
   const calls = { clip: 0, siglip: 0 };
-  const requestedTopK = { clip: [], siglip: [] };
+  const requestedLabelCounts = { clip: [], siglip: [] };
   const classifier = (kind) => async (_image, labels, options) => {
     calls[kind]++;
-    requestedTopK[kind].push(options.top_k);
+    requestedLabelCounts[kind].push(labels.length);
     return labels.map((label) => ({
       label,
       score: label.includes("Tokyo Tower") || label.includes("東京タワー")
@@ -175,8 +175,8 @@ testAsync("recognition runs both models across three image views and two prompt 
   );
   assert.equal(calls.clip, 6);
   assert.equal(calls.siglip, 6);
-  assert.ok(requestedTopK.clip.every((value) => value === report.promptVariantCount));
-  assert.ok(requestedTopK.siglip.every((value) => value === report.promptVariantCount));
+  assert.ok(requestedLabelCounts.clip.every((value) => value === report.promptVariantCount));
+  assert.ok(requestedLabelCounts.siglip.every((value) => value === report.promptVariantCount));
   assert.equal(report.bestJapanLandmark.id, "tokyo-tower");
   assert.deepEqual(report.modelsUsed, ["clip", "siglip"]);
   assert.equal(report.viewCount, 3);
