@@ -1,10 +1,10 @@
-import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.22.0";
-import { normalizeImageFile } from "./image-normalizer.js?v=0.22.0";
-import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.22.0";
-import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.22.0";
-import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.22.0";
-import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.22.0";
-import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.22.0";
+import { analyzeImageFile, runOrbDetection } from "./wasm-engine.js?v=0.23.0";
+import { normalizeImageFile } from "./image-normalizer.js?v=0.23.0";
+import { parsePhotoMetadata, preloadMetadataLibrary } from "./metadata.js?v=0.23.0";
+import { loadLandmarks, loadGeoClipModels, locateImageJapan, haversineDistanceKm, preloadAllModelsAndData } from "./landmark-engine.js?v=0.23.0";
+import { analyzeSceneEvidence, selectSingleFinalLocation, preloadSceneRecognitionResources } from "./osint-engine.js?v=0.23.0";
+import { investigateJapanRegions, searchMunicipalStreetImages, attachRegionalStreetEvidence } from "./regional-engine.js?v=0.23.0";
+import { recognizePublicLandmarks } from "./landmark-recognition.js?v=0.23.0";
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -456,7 +456,7 @@ async function prepareOfflineResources() {
     if (addedBytes > maxBytes) {
       throw new Error("このアプリの初回保存量が1 GBの上限を超えました。ブラウザの保存領域を確認してください。");
     }
-    try { localStorage.setItem("nova-geo-preloaded-v0.22.0", "1"); } catch { /* marker is optional */ }
+    try { localStorage.setItem("nova-geo-preloaded-v0.23.0", "1"); } catch { /* marker is optional */ }
     state.preloaded = true;
     state.geoReady = false;
     setMetric("dinoStatus", "初回ダウンロード済み · 必要時に展開");
@@ -1120,7 +1120,7 @@ async function compareLandmarks() {
   // The interactive prediction path has a strict wall-clock budget. Large
   // model downloads are bootstrap work and must be completed before prediction.
   const startedAt = Date.now();
-  const deadlineAt = startedAt + 19000;
+  const deadlineAt = startedAt + 60000;
   const remaining = () => Math.max(0, deadlineAt - Date.now());
   const timed = async (promise, maxMs, label, fallback) => {
     const waitMs = Math.min(maxMs, remaining());
@@ -1148,7 +1148,7 @@ async function compareLandmarks() {
     finalRank: 1,
     unresolved: true,
     confidenceLevel: "低",
-    confidenceLabel: "低 — 20秒の解析枠内で裏付け不足",
+    confidenceLabel: "低 — 60秒の解析枠内で裏付け不足",
     evidenceStrength: "誤った場所を表示しないため、時間内に確認できた独立した地理的根拠が不足している場合は座標を確定しません。",
     locationNote: reason || "初回AIデータ準備が未完了、または外部サービスが時間内に応答しませんでした。AIデータを事前準備して再解析してください。",
     hiddenAlternativeCount: 0,
@@ -1158,20 +1158,20 @@ async function compareLandmarks() {
   state.streetClipUsed = false;
   const predictionToken = state.selectionToken;
   state.predictionRunning = true;
-  setBusy(compareButton, true, "20秒以内で解析中…");
+  setBusy(compareButton, true, "60秒以内で解析中…");
   setBusy(loadDinoButton, true, "AI処理中…");
   candidateResults.textContent = "高速位置推定を開始しました。初回AIデータのダウンロードは事前準備が必要です。";
   candidateResults.className = "candidate-list empty-state";
   resetSceneEvidence();
   setMetric("dinoStatus", state.geoReady ? "準備済み・高速推論中" : "AIモデル確認中");
-  setProgress(1, "20秒以内の高速位置推定を開始しています…");
+  setProgress(1, "60秒以内の高速位置推定を開始しています…");
   fileInput.disabled = true;
   $("clearPhoto").disabled = true;
 
   try {
     await yieldToBrowser();
     if (!state.analysis) {
-      if (remaining() < 700) throw new Error("画像の準備が20秒の時間枠に間に合いませんでした。画像を先に読み込んでから再実行してください。");
+      if (remaining() < 700) throw new Error("画像の準備が60秒の時間枠に間に合いませんでした。画像を先に読み込んでから再実行してください。");
       setProgress(3, "① 画像を解析用サイズへ整えています…");
       state.analysis = await timed(analyzeImageFile(state.imageFile), 2500,
         "画像解析", null);
@@ -1206,10 +1206,10 @@ async function compareLandmarks() {
       multiCrop: false,
       fastMode: true,
       deadlineAt,
-      fastMaxGalleryEntries: 1100,
-      fastMaxNationwideEntries: 900,
-      fastMaxRegionalEntries: 140,
-      fastMaxFineEntries: 60,
+      fastMaxGalleryEntries: 600,
+      fastMaxNationwideEntries: 500,
+      fastMaxRegionalEntries: 80,
+      fastMaxFineEntries: 30,
       useStreetClip: false
     });
     if (predictionToken !== state.selectionToken) return;
@@ -1222,46 +1222,15 @@ async function compareLandmarks() {
     setProgress(65, "④ ランドマーク・OCR・地図・公開画像を短時間で照合中…");
     await yieldToBrowser();
 
+    // Keep the interactive path focused on GeoCLIP + independent public evidence.
+    // Loading a second large vision model here caused long cold-start stalls on mobile.
     state.landmarkRecognition = {
       status: "skipped-fast-mode",
       topJapanLandmarks: [],
       topOutsideOrGeneric: [],
-      warnings: []
+      warnings: ["高速推論では追加CLIPモデルの初期化を行いません。GeoCLIPと公開地理情報を優先します。"]
     };
-    if (state.preloaded && remaining() > 4200) {
-      const isLocalQaHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-      const qaClipClassifier = isLocalQaHost
-        && typeof window.__NOVA_GEO_QA_HOOKS__?.landmarkClassifier === "function"
-        ? window.__NOVA_GEO_QA_HOOKS__.landmarkClassifier : undefined;
-      try {
-        const recognition = await timed(
-          recognizePublicLandmarks(
-            state.analysis.canvas,
-            state.landmarks,
-            (info) => {
-              if (info.message) setProgress(68, info.message);
-            },
-            {
-              fastMode: true,
-              inferenceTimeoutMs: 1400,
-              skipSiglip: true,
-              ...(qaClipClassifier ? { classifier: qaClipClassifier } : {})
-            }
-          ),
-          Math.min(3200, remaining() - 700),
-          "ランドマーク認識",
-          null
-        );
-        if (recognition) state.landmarkRecognition = recognition;
-        else state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、ランドマーク認識は今回省略しました。");
-      } catch (error) {
-        state.landmarkRecognition.warnings.push("高速ランドマーク認識: " + (error?.message || String(error)));
-      }
-    } else {
-      state.landmarkRecognition.warnings.push("20秒の時間枠を守るため、事前準備済みのランドマークモデルがない場合は追加ロードを省略しました。");
-    }
-    if (predictionToken !== state.selectionToken) return;
-    renderPublicLandmarkRecognition(state.landmarkRecognition);
+
 
     const evidence = remaining() > 300
       ? await timed(
@@ -1276,9 +1245,9 @@ async function compareLandmarks() {
           }),
           remaining(),
           "補助証拠の照合",
-          { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["20秒の時間枠に達したため追加照合を省略しました。"], fastMode: true }
+          { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["60秒の時間枠に達したため追加照合を省略しました。"], fastMode: true }
         )
-      : { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["20秒の時間枠に達したため追加照合を省略しました。"], fastMode: true };
+      : { ocr: { text: "", phrases: [] }, commons: [], osm: [], streetView: [], terrain: [], warnings: ["60秒の時間枠に達したため追加照合を省略しました。"], fastMode: true };
     if (state.metadata?.gpsPresent && state.metadata.gps && results.length) {
       const first = results[0];
       evidence.exif = {
@@ -1304,7 +1273,7 @@ async function compareLandmarks() {
       status: "skipped-fast-mode",
       regions: [],
       summary: { municipalities: 0, roads: 0, buildings: 0, intersections: 0, pois: 0, truncated: false },
-      warnings: ["20秒以内の応答を優先し、市区町村全域のOSM取得と複数交差点の連続検索は省略しました。"]
+      warnings: ["60秒以内の応答を優先し、市区町村全域のOSM取得と複数交差点の連続検索は省略しました。"]
     };
     state.regionalEvidence = regionalReport;
     renderRegionalInvestigation(regionalReport);
@@ -1329,25 +1298,25 @@ async function compareLandmarks() {
       elapsedMs <= 20000 ? "高速位置推定が " + (elapsedMs / 1000).toFixed(1) + " 秒で完了しました。"
         : "高速位置推定の応答処理が完了しました。",
       "全国分散探索 + CLIP（実行できた場合）+ OCR + 地図/公開画像の短時間照合 · 補助証拠 " + evidenceCount
-        + "件 · 20秒優先のため未完了の追加調査は省略しています。");
+        + "件 · 60秒優先のため未完了の追加調査は省略しています。");
     toast(finalLocation.unresolved
-      ? "20秒以内に応答しましたが、誤判定防止のため場所の確定は保留しました。"
+      ? "60秒以内に応答しましたが、誤判定防止のため場所の確定は保留しました。"
       : "高速位置推定が完了しました。");
     window.setTimeout(clearProgress, 10000);
   } catch (error) {
     if (predictionToken !== state.selectionToken) return;
     const message = error?.message || String(error);
     const result = unresolved(
-      /時間上限|20秒|高速解析|タイムアウト|timeout/i.test(message)
-        ? "20秒以内に必要なモデル処理が終わりませんでした。初回AIデータの事前準備を完了し、次回はキャッシュ済みモデルで実行してください。"
+      /時間上限|60秒|高速解析|タイムアウト|timeout/i.test(message)
+        ? "60秒以内に必要なモデル処理が終わりませんでした。初回AIデータの事前準備を完了し、次回はキャッシュ済みモデルで実行してください。"
         : "解析を完了できませんでした: " + message
     );
     state.finalLocation = result;
     renderCandidates([result]);
     updateMap([result]);
-    setProgress(100, "20秒以内の応答を優先して解析を終了しました。", message);
+    setProgress(100, "60秒以内の応答を優先して解析を終了しました。", message);
     setMetric("dinoStatus", state.geoReady ? "モデル準備済み" : "初回AIデータ準備が必要");
-    toast("20秒以内に応答しました。場所は誤判定防止のため未確定です。");
+    toast("60秒以内に応答しました。場所は誤判定防止のため未確定です。");
   } finally {
     state.predictionRunning = false;
     fileInput.disabled = false;
@@ -1686,7 +1655,7 @@ async function init() {
   const startupWarnings = [];
   try {
     if ("serviceWorker" in navigator) {
-      await navigator.serviceWorker.register("./service-worker.js?v=0.22.0");
+      await navigator.serviceWorker.register("./service-worker.js?v=0.23.0");
     }
   } catch (error) {
     startupWarnings.push("オフライン用アプリ本体キャッシュは未登録です: " + (error?.message || String(error)));
@@ -1698,7 +1667,7 @@ async function init() {
     startupWarnings.push("補助ランドマークは未取得です。GPSモデル単独で続行できます。");
   }
   try {
-    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.22.0") === "1";
+    state.preloaded = localStorage.getItem("nova-geo-preloaded-v0.23.0") === "1";
   } catch { state.preloaded = false; }
   if (state.preloaded && $("preloadStatus")) {
     $("preloadStatus").textContent = "以前の一括準備記録あり。モデルキャッシュが消えている場合は再実行してください。";
