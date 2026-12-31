@@ -31,6 +31,6 @@ const occupiedCells = new Set(sampled.map((item) =>
 assert.ok(occupiedCells.size >= 60,
   "sampled points retain broad geographic coverage instead of clustering at the top of the input");
 assert.deepEqual(sampleSpatiallyDistributedCoordinates([], 10), []);
-assert.equal(sampleSpatiallyDistributedCoordinates(source, 0).length, 1,
-  "invalid limits are clamped to a safe minimum");
+assert.equal(sampleSpatiallyDistributedCoordinates(source, 0).length, source.length,
+  "zero falls back to the safe default sampling limit");
 console.log("Fast prediction spatial-sampling tests passed.");
