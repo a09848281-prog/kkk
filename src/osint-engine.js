@@ -64,7 +64,7 @@ export async function preloadSceneRecognitionResources(onProgress = () => {}) {
       workerPath: TESSERACT_WORKER,
       corePath: TESSERACT_CORE,
       langPath: TESSERACT_LANG,
-      cachePath: "nova-geo-tesseract-v0.21.0",
+      cachePath: "nova-geo-tesseract-v0.22.0",
       cacheMethod: "write",
       logger: (info) => {
         if (info?.status) onProgress({
