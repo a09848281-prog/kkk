@@ -1085,7 +1085,7 @@ export function fuseLocationEvidence(candidates, evidence = {}, regionalReport =
   ranked.push(...referenceCandidates);
 
   const normalizedRefText = (value) => String(value || "").normalize("NFKC")
-    .toLocaleLowerCase().replace(/[\\s\\p{P}\\p{S}]+/gu, "");
+    .toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
   const knownLandmarkTerms = bestLandmark
     ? [bestLandmark.name, bestLandmark.query, ...(bestLandmark.aliases || [])]
         .map(normalizedRefText).filter((value) => value.length >= 2)
