@@ -530,3 +530,4 @@ export async function recognizePublicLandmarks(canvas, landmarks, onProgress = (
     modelsUsed: modelIds
   });
   return report;
+}
